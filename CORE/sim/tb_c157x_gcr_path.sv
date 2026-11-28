@@ -312,6 +312,41 @@ module c157x_gcr_path_test #(parameter integer TRACK=18);
 		end
 	endtask
 
+	// A step or head change keeps the disk's angle: switching inside sector s's data
+	// gives s+1's header next, inside its header s's own (not sector 0 every time).
+	task automatic verify_angle(input integer at_sector, input integer in_data);
+		integer b, want;
+		begin
+			freq = 0;
+			active_track = (TRACK > 35) ? TRACK - 35 : TRACK - 1;
+			busy = 0;
+			wait (dut.sector == at_sector && dut.state == in_data && dut.byte_cnt == 3);
+			reset_capture();
+			active_track = TRACK;
+			fork
+				begin wait (nblocks >= 3); end
+				begin #3ms; end
+			join_any
+			disable fork;
+			busy = 1;
+			capture = 0;
+			want = in_data ? (at_sector < SECTOR_MAX ? at_sector + 1 : 0) : at_sector;
+			b = 0;
+			while (b < nblocks && header_sector(b) < 0) b = b + 1;
+			if (b + 1 >= nblocks) begin
+				$display("FAIL track %0d: no header after a switch in sector %0d", TRACK, at_sector);
+				errors = errors + 1;
+			end
+			else begin
+				if (header_sector(b) != want)
+					$display("FAIL track %0d: switch in sector %0d %s gave sector %0d, want %0d",
+					         TRACK, at_sector, in_data ? "data" : "header", header_sector(b), want);
+				check_header(b, want);
+				check_data(b+1, want);
+			end
+		end
+	endtask
+
 	// ------------------------------------------------------------- write path
 
 	integer replay_len = 0;
@@ -452,6 +487,9 @@ module c157x_gcr_path_test #(parameter integer TRACK=18);
 		end
 
 		verify_head_switch();
+		verify_angle(5, 1);
+		verify_angle(9, 0);
+		verify_angle(SECTOR_MAX, 1);
 
 		// DOS picks a different density per zone, so every value has to work.
 		verify_freq(2'd0, 2);

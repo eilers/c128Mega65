@@ -145,11 +145,13 @@ always @(posedge clk) begin
 	// but the old bank's byte remains on buff_do for one clock and the encoder may
 	// otherwise splice it into a block already in progress. Start a fresh sync and
 	// header on every logical-track change so DOS never sees a mixed-head block.
+	// Keep the disk's angle: the header next under the head is this sector's while
+	// its header is passing, else the next sector's (restarting at 0 cost a turn a step).
 	if (old_track != track) begin
 		sync_in_n <= 0;
 		sync_cnt <= 0;
 		state <= 0;
-		sector <= 0;
+		if (state) sector <= sector < sector_max ? sector + 1'b1 : 5'd0;
 		byte_cnt <= 0;
 		nibble <= 0;
 		gcr_bit_cnt <= 0;
