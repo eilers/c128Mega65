@@ -35,12 +35,16 @@ Branches
 
 * `master` is the latest release.
 
-* `Release_Vx_y` (for example `Release_V1_1`) is a release line. It gets
-  fixes for that release's features. Everything merged into a release branch
-  is also merged into `develop`.
+* `Release_V2` is the 2.x maintenance line: bug fixes, released as V2.1,
+  V2.2 and so on. After each fix, `Release_V2` is merged into `develop`, so
+  every fix lands on both.
 
-* `develop` is where most of the development happens, and it is the default
-  branch. Keep it building and booting.
+* `develop` is the 3.x line and the default branch. New features and riskier
+  changes go here, and 3.x betas are tagged on it. Keep it building and
+  booting.
+
+* Older release branches (`Release_V1_1`, `Release_V1_2`, `Release_V2_0`)
+  get no more changes.
 
 * Each change gets its own feature branch with a short kebab-case name, such
   as `cart-dma` or `swiftlink-modem`. It is merged with `git merge --no-ff`.
@@ -48,8 +52,11 @@ Branches
 Pull Requests
 -------------
 
-* Make pull requests for the `develop` branch. If your change fixes a bug in
-  a release, say so: we will also merge it into that release branch.
+* A bug fix for 2.x: branch from `Release_V2` and make the pull request for
+  `Release_V2`. We merge it into `develop` from there.
+
+* Everything else: branch from `develop` and make the pull request for
+  `develop`. If it also fixes a 2.x bug, say so and we will carry it over.
 
 * Keep each PR to one topic, and use GitHub's features to describe it: what
   changes, why, and how you tested it.
