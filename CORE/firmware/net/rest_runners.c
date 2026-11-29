@@ -210,7 +210,7 @@ static void dma_start_soft(rest_t *r, uint16_t addr, int len, int write, uint8_t
 }
 
 // A poll after the reset, while the KERNAL's boot may talk to drive 8: the CPU stops only
-// once no serial bus line has changed for 1 ms, as a stop in a slow-serial byte loses a bit
+// once the serial bus is quiet (main.vhd), as a stop in a slow-serial byte loses a bit
 static void dma_poll(rest_t *r, uint16_t addr, int len, int write, uint8_t *buf)
 {
    dma_start_soft(r, addr, len, write, buf);

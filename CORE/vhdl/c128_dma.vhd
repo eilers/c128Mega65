@@ -14,8 +14,8 @@
 --   0x002  its length in bytes, 1-2048
 --   0x003  W: start a job: bit 0 write (buffer -> C128), else read; bit 1 stop the job
 --          R: bit 0 a job runs, bit 1 the CPU is stopped (the DMA has had the bus since its
---          request went up), bit 2 the Z80 runs: the core takes no DMA then, bit 3 no
---          serial bus line has changed for 1 ms (main.vhd)
+--          request went up), bit 2 the Z80 runs: the core takes no DMA then, bit 3 the
+--          serial bus quiet: DATA released, no line changed for 1 ms (main.vhd)
 --   0x800-0xFFF  the buffer: the job's byte n at 0x800 + n
 --
 -- C128 side: like the REU (reu.sv), a byte's address goes out while dma_cycle is low and
@@ -42,7 +42,7 @@ entity c128_dma is
       main_we_o       : out std_logic;
       main_din_i      : in  unsigned(7 downto 0);
       main_z80_i      : in  std_logic;                      -- the Z80 has the bus
-      main_quiet_i    : in  std_logic;                      -- no serial bus line changed for 1 ms
+      main_quiet_i    : in  std_logic;                      -- serial bus quiet for 1 ms, DATA released
 
       -- Device bus (QNICE clock)
       qnice_clk_i     : in  std_logic;

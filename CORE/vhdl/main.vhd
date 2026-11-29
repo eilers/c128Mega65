@@ -307,7 +307,7 @@ entity main is
       fwdma_we_i              : in  std_logic := '0';
       fwdma_din_o             : out unsigned( 7 downto 0);
       fwdma_z80_o             : out std_logic;                    -- the Z80 runs: no DMA
-      fwdma_quiet_o           : out std_logic;                    -- no serial bus line changed for 1 ms
+      fwdma_quiet_o           : out std_logic;                    -- serial bus quiet for 1 ms, DATA released
 
       -- Virtual cartridge: the .crt file and its bank cache (sw_cartridge_wrapper in mega65.vhd)
       crt_loaded_i            : in  std_logic := '0';
@@ -1787,10 +1787,11 @@ begin
    end if;
 end process handle_hardware_iec_proc;
 
--- The serial bus quiet: no line (ATN, CLK, DATA, SRQ) has changed for 1 ms. Inside a
--- slow-serial byte the lines change every few tens of us, so the runner's polls stop the CPU
--- only then (rest_runners.c): a stall in the middle of a byte loses a bit and hangs the
--- KERNAL. A line held for good, as the C64 KERNAL's CLK at idle, is quiet too.
+-- The serial bus quiet: DATA released and no line (ATN, CLK, DATA, SRQ) changed for 1 ms.
+-- The runner's polls stop the CPU only then (rest_runners.c). Inside a slow-serial byte the
+-- lines change every few tens of us, and a stall there loses a bit and hangs the KERNAL. A
+-- device that holds DATA is busy and may let go at any moment, timing the answer (a stall
+-- then fakes an EOI). A CLK held for good, as the C64 KERNAL's at idle, is quiet.
 iec_quiet_proc : process (clk_main_i)
    variable v_lines : std_logic_vector(3 downto 0);
 begin
@@ -1800,7 +1801,7 @@ begin
                  (core_iec_data_o  and hw_iec_data_n_i and drv_iec_data_o) &
                  (core_iec_srq_n_o and hw_iec_srq_n_i  and drv_iec_srq_o);
       iec_lines_d <= v_lines;
-      if v_lines /= iec_lines_d then
+      if v_lines /= iec_lines_d or v_lines(1) = '0' then
          iec_quiet_cnt <= 0;
          fwdma_quiet_o <= '0';
       elsif iec_quiet_cnt = CORE_CLK_SPEED / 1000 then
