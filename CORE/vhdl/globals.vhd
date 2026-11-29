@@ -187,6 +187,7 @@ constant C_DEV_DMA            : std_logic_vector(15 downto 0) := x"010C"; -- the
 constant C_DEV_INPUT          : std_logic_vector(15 downto 0) := x"010D"; -- REST machine:input and debugreg: keys, joysticks, POT lines, $D7FF (input_inject.vhd)
 constant C_DEV_VDC            : std_logic_vector(15 downto 0) := x"010E"; -- the VDC's RAM and registers, read without side effects (vdc_peek.vhd)
 constant C_DEV_CMDHD          : std_logic_vector(15 downto 0) := x"010F"; -- the CMD HD: boot ROM, SCSI buffer, controls (cmdhd/cmdhd.vhd)
+constant C_DEV_BOOTCART       : std_logic_vector(15 downto 0) := x"0110"; -- the boot cartridge: ROM image and controls (bootcart.vhd)
 
 -- The system ROM (C_DEV_SYSTEM_ROM): boot0.rom (72 KB, MiSTer's banks 0-17), then the internal
 -- function ROM (32 KB)

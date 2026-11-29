@@ -574,10 +574,12 @@ signal main_fwdma_dout        : unsigned(7 downto 0);
 signal main_fwdma_we          : std_logic;
 signal main_fwdma_din         : unsigned(7 downto 0);
 signal main_fwdma_z80         : std_logic;
-signal main_fwdma_quiet       : std_logic;
 signal qnice_dma_ce           : std_logic;
 signal qnice_dma_we           : std_logic;
 signal qnice_dma_data         : std_logic_vector(15 downto 0);
+signal qnice_boot_ce          : std_logic;
+signal qnice_boot_we          : std_logic;
+signal qnice_boot_data        : std_logic_vector(15 downto 0);
 
 -- REST machine:input and debugreg (input_inject.vhd)
 signal main_api_input         : t_api_input;
@@ -1049,7 +1051,12 @@ begin
          fwdma_we_i           => main_fwdma_we,
          fwdma_din_o          => main_fwdma_din,
          fwdma_z80_o          => main_fwdma_z80,
-         fwdma_quiet_o        => main_fwdma_quiet,
+
+         qnice_boot_addr_i    => qnice_dev_addr_i(10 downto 0),
+         qnice_boot_data_i    => qnice_dev_data_i,
+         qnice_boot_data_o    => qnice_boot_data,
+         qnice_boot_ce_i      => qnice_boot_ce,
+         qnice_boot_we_i      => qnice_boot_we,
 
          crt_loaded_i         => main_crt_loaded,
          crt_loading_i        => main_crt_loading,
@@ -1204,6 +1211,8 @@ begin
       qnice_net_we         <= '0';
       qnice_dma_ce         <= '0';
       qnice_dma_we         <= '0';
+      qnice_boot_ce        <= '0';
+      qnice_boot_we        <= '0';
       qnice_input_ce       <= '0';
       qnice_vdc_ce         <= '0';
       qnice_input_we       <= '0';
@@ -1284,6 +1293,12 @@ begin
             qnice_dma_ce      <= qnice_dev_ce_i;
             qnice_dma_we      <= qnice_dev_we_i;
             qnice_dev_data_o  <= qnice_dma_data;
+
+        -- The boot cartridge's ROM and controls (bootcart.vhd in main.vhd)
+        when C_DEV_BOOTCART =>
+            qnice_boot_ce     <= qnice_dev_ce_i;
+            qnice_boot_we     <= qnice_dev_we_i;
+            qnice_dev_data_o  <= qnice_boot_data;
 
         -- REST machine:input and debugreg (input_inject.vhd)
         when C_DEV_INPUT =>
@@ -1796,7 +1811,6 @@ begin
          main_we_o       => main_fwdma_we,
          main_din_i      => main_fwdma_din,
          main_z80_i      => main_fwdma_z80,
-         main_quiet_i    => main_fwdma_quiet,
          qnice_clk_i     => qnice_clk_i,
          qnice_rst_i     => qnice_rst_i,
          qnice_addr_i    => qnice_dev_addr_i(11 downto 0),

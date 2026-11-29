@@ -307,7 +307,13 @@ entity main is
       fwdma_we_i              : in  std_logic := '0';
       fwdma_din_o             : out unsigned( 7 downto 0);
       fwdma_z80_o             : out std_logic;                    -- the Z80 runs: no DMA
-      fwdma_quiet_o           : out std_logic;                    -- serial bus quiet for 1 ms, DATA released
+
+      -- The boot cartridge (bootcart.vhd): its device (C_DEV_BOOTCART), clk_sd_i domain
+      qnice_boot_addr_i       : in  std_logic_vector(10 downto 0) := (others => '0');
+      qnice_boot_data_i       : in  std_logic_vector(15 downto 0) := (others => '0');
+      qnice_boot_data_o       : out std_logic_vector(15 downto 0);
+      qnice_boot_ce_i         : in  std_logic := '0';
+      qnice_boot_we_i         : in  std_logic := '0';
 
       -- Virtual cartridge: the .crt file and its bank cache (sw_cartridge_wrapper in mega65.vhd)
       crt_loaded_i            : in  std_logic := '0';
@@ -599,6 +605,17 @@ constant C_REU_TO           : natural := 15;
 
 -- Hardware Expansion Port
 signal exp_port_hw          : std_logic;   -- '1' = the physical slot is in use
+signal slot_on              : std_logic;   -- ... and not off for the boot cartridge's run
+
+-- The boot cartridge (bootcart.vhd)
+signal boot_on              : std_logic;   -- the C128 sees it
+signal boot_c128            : std_logic;   -- as a C128 function ROM, else a C64 8K cartridge
+signal boot_run             : std_logic;   -- this run began with it: slot and .crt off
+signal boot_data            : std_logic_vector(7 downto 0);
+signal boot_sel             : std_logic;   -- $DFFF
+signal boot_wr              : std_logic := '0';
+signal boot_wdata           : std_logic_vector(1 downto 0) := "00";
+signal boot_kill            : std_logic := '0';
 signal cart_rom_sel         : std_logic;   -- the CPU's access may select ROML/ROMH (PLA rules)
 signal cart_roml_n          : std_logic;
 signal cart_romh_n          : std_logic;
@@ -775,8 +792,6 @@ signal drv_iec_srq_dly  : std_logic_vector(C_DRV_IEC_DELAY - 1 downto 0) := (oth
 signal hw_iec_clk_n_i   : std_logic;
 signal hw_iec_data_n_i  : std_logic;
 signal hw_iec_srq_n_i   : std_logic;
-signal iec_quiet_cnt    : natural range 0 to CORE_CLK_SPEED / 1000 := 0;
-signal iec_lines_d      : std_logic_vector(3 downto 0) := (others => '1');
 
 -- TODO: Add rtc support
 
@@ -962,6 +977,7 @@ vga_video_blue_o   <= (others => '0') when vga_switching = '1' else
 -- data, which the CPU latches late.
 cart_source <= CART_CRT when osm_control_i(C_MENU_CART_CRT) = '1' else CART_HW;
 exp_port_hw <= '1' when cart_source = CART_HW else '0';
+slot_on     <= exp_port_hw and not boot_run;
 
 reu_menu <= "01" when osm_control_i(C_MENU_REU_512K) = '1' else
             "10" when osm_control_i(C_MENU_REU_2M)   = '1' else
@@ -1006,6 +1022,45 @@ begin
       end if;
    end if;
 end process dbg_write;
+
+-- The boot cartridge: the firmware's ROM for one run (bootcart.vhd). A write of $40-$7F to
+-- $DFFF turns it off, its data taken as the access ends (as $D7FF's).
+boot_sel <= '1' when core_iof = '1' and core_ram_addr(7 downto 0) = x"FF" else '0';
+
+boot_write : process (clk_main_i)
+begin
+   if rising_edge(clk_main_i) then
+      boot_kill <= '0';
+      if boot_sel = '1' and io_phi2 = '1' and system_we = '1' then
+         boot_wr    <= '1';
+         boot_wdata <= std_logic_vector(core_ram_data_out(7 downto 6));
+      elsif boot_wr = '1' then
+         boot_wr <= '0';
+         if boot_wdata = "01" then
+            boot_kill <= '1';
+         end if;
+      end if;
+   end if;
+end process boot_write;
+
+bootcart_inst : entity work.bootcart
+   port map (
+      main_clk_i   => clk_main_i,
+      main_rst_i   => not reset_core_n,
+      main_hard_i  => not hard_reset_n,
+      main_kill_i  => boot_kill,
+      main_addr_i  => core_ram_addr(9 downto 0),
+      main_data_o  => boot_data,
+      main_on_o    => boot_on,
+      main_c128_o  => boot_c128,
+      main_run_o   => boot_run,
+      qnice_clk_i  => clk_sd_i,
+      qnice_addr_i => qnice_boot_addr_i,
+      qnice_data_i => qnice_boot_data_i,
+      qnice_ce_i   => qnice_boot_ce_i,
+      qnice_we_i   => qnice_boot_we_i,
+      qnice_data_o => qnice_boot_data_o
+   ); -- bootcart_inst
 
 modem_en_o   <= '0' when modem_base = "00" else '1';
 modem_rst_o  <= not reset_core_n;
@@ -1093,10 +1148,10 @@ cart_rd_now <= '1' when (system_we = '0' or core_aec = '0') and
 -- What the cartridge tells the C128. Forced to the inactive level while the slot is unused so
 -- that an empty slot can never inject an interrupt or map a phantom cartridge into the address
 -- space.
-cart_game_n  <= cart_game_n_q  when exp_port_hw = '1' else '1';
-cart_exrom_n <= cart_exrom_n_q when exp_port_hw = '1' else '1';
-cart_irq_n   <= cart_irq_n_q   when exp_port_hw = '1' else '1';
-cart_nmi_n   <= cart_nmi_n_q   when exp_port_hw = '1' else '1';
+cart_game_n  <= cart_game_n_q  when slot_on = '1' else '1';
+cart_exrom_n <= cart_exrom_n_q when slot_on = '1' else '1';
+cart_irq_n   <= cart_irq_n_q   when slot_on = '1' else '1';
+cart_nmi_n   <= cart_nmi_n_q   when slot_on = '1' else '1';
 
 -- The pins are asynchronous to clk_main_i: unregistered, they corrupt BRAM (C64MEGA65 c556cdc),
 -- and RESET would let parts of the core leave reset a clock apart.
@@ -1146,7 +1201,7 @@ ba_hold        <= '1' when core_ba = '0' and cart_dma_hold = '1' and ba_lo_cnt /
 ba_warn        <= '1' when core_ba = '0' and ((cart_dma_hold = '0' and ba_lo_cnt < 3) or
                            (cart_dma_hold = '1' and cart_dma_last_rd = '0' and ba_lo_cnt = 2)) else '0';
 ba_idle        <= '1' when core_ba = '0' and ba_hold = '0' and ba_warn = '0' else '0';
-cart_dma_req   <= exp_port_hw and not cart_dma_n_q and core_z80_n;
+cart_dma_req   <= slot_on and not cart_dma_n_q and core_z80_n;
 
 cart_dma_proc : process (clk_main_i)
 begin
@@ -1326,7 +1381,7 @@ begin
 
    data_from_cart  <= x"00";
 
-   if exp_port_hw = '1' then
+   if slot_on = '1' then
       cart_ctrl_oe_o  <= '1';
       cart_roml_oe_o  <= '1';
       cart_romh_oe_o  <= '1';
@@ -1494,7 +1549,8 @@ begin
    end if;
 end process crt_off_proc;
 
-crt_active <= '1' when cart_source = CART_CRT and crt_loaded_i = '1' and crt_off = '0' else '0';
+crt_active <= '1' when cart_source = CART_CRT and crt_loaded_i = '1' and crt_off = '0' and
+                       boot_run = '0' else '0';
 crt_hold   <= crt_active and crt_wait_i;
 
 -- These types use $DF00-$DF1F, where the REU's registers are, so the REU is off while one runs, as
@@ -1611,18 +1667,25 @@ begin
    v_irq_n      := '1';
    v_dma        := '0';
 
+   -- The boot cartridge, and for the rest of its run neither the slot nor the .crt
+   if boot_on = '1' then
+      core_exrom_n <= boot_c128;
+   end if;
+
    case cart_source is
       when CART_HW =>
-         core_game_n  <= cart_game_n;
-         core_exrom_n <= cart_exrom_n;
-         v_irq_n      := cart_irq_n;
-         core_nmi_n   <= cart_nmi_n and core_nmi_n_s;
-         -- Let the cartridge win every $DExx/$DFxx read. io_rom stays '0' because that would map
-         -- the I/O windows into cartridge ROM held in the core's own memory, which only applies to
-         -- emulated cartridges.
-         core_io_ext  <= core_ioe or core_iof;
-         core_io_data <= data_from_cart;
-         v_dma        := cart_dma_req;
+         if slot_on = '1' then
+            core_game_n  <= cart_game_n;
+            core_exrom_n <= cart_exrom_n;
+            v_irq_n      := cart_irq_n;
+            core_nmi_n   <= cart_nmi_n and core_nmi_n_s;
+            -- Let the cartridge win every $DExx/$DFxx read. io_rom stays '0' because that would
+            -- map the I/O windows into cartridge ROM held in the core's own memory, which only
+            -- applies to emulated cartridges.
+            core_io_ext  <= core_ioe or core_iof;
+            core_io_data <= data_from_cart;
+            v_dma        := cart_dma_req;
+         end if;
 
       when CART_CRT =>
          -- Its ROM reads come through ramDin (cpu_data_in_proc). While the cache fetches a bank
@@ -1787,32 +1850,6 @@ begin
    end if;
 end process handle_hardware_iec_proc;
 
--- The serial bus quiet: DATA released and no line (ATN, CLK, DATA, SRQ) changed for 1 ms.
--- The runner's polls stop the CPU only then (rest_runners.c). Inside a slow-serial byte the
--- lines change every few tens of us, and a stall there loses a bit and hangs the KERNAL. A
--- device that holds DATA is busy and may let go at any moment, timing the answer (a stall
--- then fakes an EOI). A CLK held for good, as the C64 KERNAL's at idle, is quiet.
-iec_quiet_proc : process (clk_main_i)
-   variable v_lines : std_logic_vector(3 downto 0);
-begin
-   if rising_edge(clk_main_i) then
-      v_lines := core_iec_atn_o &
-                 (core_iec_clk_o   and hw_iec_clk_n_i  and drv_iec_clk_o) &
-                 (core_iec_data_o  and hw_iec_data_n_i and drv_iec_data_o) &
-                 (core_iec_srq_n_o and hw_iec_srq_n_i  and drv_iec_srq_o);
-      iec_lines_d <= v_lines;
-      if v_lines /= iec_lines_d or v_lines(1) = '0' then
-         iec_quiet_cnt <= 0;
-         fwdma_quiet_o <= '0';
-      elsif iec_quiet_cnt = CORE_CLK_SPEED / 1000 then
-         fwdma_quiet_o <= '1';
-      else
-         iec_quiet_cnt <= iec_quiet_cnt + 1;
-      end if;
-   end if;
-end process iec_quiet_proc;
-
-
 --------------------------------------------------------------------------------------------------
 -- Hard reset
 --------------------------------------------------------------------------------------------------
@@ -1892,7 +1929,7 @@ combined_reset_proc: process (all)
       reset_core_n <= '0';
     elsif reset_core_int_n = '0' then
       reset_core_n <= '0';
-    elsif cart_reset_n_q = '0' and prevent_reset = '0' and exp_port_hw = '1' then
+    elsif cart_reset_n_q = '0' and prevent_reset = '0' and slot_on = '1' then
       -- A cartridge (or its reset button) pulls RESET low. Only honoured while the slot is in
       -- use, because otherwise we drive cart_reset_o permanently and would read back our own level.
       reset_core_n <= '0';
@@ -1967,8 +2004,8 @@ funcrom_cs    <= (core_romfl and (func_rom_size_i(0) or func_rom_size_i(1))) or 
 funcrom_float <= (core_romfl or core_romfh) and not funcrom_cs;
 -- In Ultimax mode $1000-$7FFF and $A000-$CFFF have no RAM or ROM: a cartridge such as the IDE64
 -- maps its own RAM there (C64MEGA65 #176), else the bus floats. Only in the CPU's phase.
-cart_umax_rd   <= exp_port_hw and core_umax_nomap and core_aec;
-core_ram_float <= funcrom_float or (core_umax_nomap and not exp_port_hw);
+cart_umax_rd   <= slot_on and core_umax_nomap and core_aec;
+core_ram_float <= funcrom_float or (core_umax_nomap and not slot_on);
 machine_data  <= unsigned(sys_rom_data_i) when sysrom_cs = '1' or funcrom_cs = '1' else ram_data_i;
 
 cpu_data_in_proc: process (all)
@@ -1986,7 +2023,10 @@ cpu_data_in_proc: process (all)
     -- ROML/ROMH reads (both the C64 cartridge windows and the C128's External Function ROM)
     -- through ramDin, which is exactly this signal. The VIC's Ultimax fetch counts only in the
     -- core's VIC slot, so the Z80's PHI1 slots still read RAM.
-    elsif exp_port_hw = '1' and (cart_roml_n = '0' or (core_romh = '1' and core_aec = '1') or
+    -- The boot cartridge at ROML: in C128 mode the external function ROM's $8000-$BFFF
+    elsif boot_on = '1' and core_roml = '1' then
+      ram_data <= unsigned(boot_data);
+    elsif slot_on = '1' and (cart_roml_n = '0' or (core_romh = '1' and core_aec = '1') or
                                  core_umax_romh = '1' or cart_umax_rd = '1') then
       ram_data <= data_from_cart;
     -- A virtual cartridge's ROM, or its RAM where the cartridge maps it. $DExx/$DFxx only reach

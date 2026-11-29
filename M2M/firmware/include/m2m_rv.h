@@ -32,7 +32,9 @@
 // 23: Mouse & Paddles submenu: Atari CX30 paddles (Off, Port 1, Port 2, Both ports), items from 142 on moved
 // 24: the DMA status's bit 3, the serial bus quiet for 1 ms (c128_dma.vhd): the runners
 //     poll only then
-#define M2M_RV_HW_VERSION    24u
+// 25: the boot cartridge (C_DEV_BOOTCART, bootcart.vhd) for the runners; the DMA status's bit 3
+//     gone
+#define M2M_RV_HW_VERSION    25u
 
 // The host tests (host/) bring their own REG32, device bus and HyperRAM
 #ifndef REG32

@@ -2169,9 +2169,8 @@ int main(int argc, char **argv)
       press(M2M_KEY_RETURN);
       press(M2M_KEY_RETURN);
       check(!(M2M_CSR & M2M_CSR_OSM) && runner_pending, "A64 Run: the menu closes first");
-      idle();
-      check((M2M_CSR & M2M_CSR_OSM) && find_row("The program could not be started:") > 0 && !runner_pending,
-            "A64 Run: no BASIC, the menu opens and says so");
+      check(wait_row("The program could not be started:") && (M2M_CSR & M2M_CSR_OSM) && !runner_pending,
+            "A64 Run: no C128, the menu opens and says so");
       press(M2M_KEY_SPACE);
       go_to("Assembly 64");
       press(M2M_KEY_RETURN);
