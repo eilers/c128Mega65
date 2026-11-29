@@ -279,7 +279,7 @@ module tb_c157x_boot;
 		if (DRIVE_IMAGE_TYPE == 3) begin
 			// Safety timeout. The main sequence finishes the focused D71 run as
 			// soon as U0>M1 followed by I0 has settled.
-			#900_000_000;
+			#1_300_000_000;
 			$display("FAIL: D71 initialization test timed out");
 			$finish;
 		end
@@ -857,7 +857,10 @@ module tb_c157x_boot;
 			if (DRIVE_IMAGE_TYPE == 3 && ms == 0) begin
 				send_dos_command("U0>M1", mode_ok);
 				check(mode_ok, "DOS accepted U0>M1 native-mode command");
-				for (int wait_ms = 0; wait_ms < 300; wait_ms++) begin
+				// The track-53 job waits for its sector to come round: up to a
+				// turn (~200 ms) on top of ~110 ms of setup, by where the track
+				// twist puts that sector.
+				for (int wait_ms = 0; wait_ms < 600; wait_ms++) begin
 					#1_000_000;
 					if (dram(8'h48) > 8'd2)
 						dut.c157x.drives[0].c157x_drv.c157x_logic.ram.ram[8'h48] = 8'd2;
