@@ -310,8 +310,8 @@ static const char *html(int code, const char *text, const char *body)
 #define NOT_FOUND "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n"
 #define VERSION   "{ \n  \"version\" : \"0.1\",\n  \"errors\" : [  ]\n}"
 #define INFO      "{ \n  \"product\" : \"C128MEGA65 (Ultimate 64 compatible)\",\n  \"firmware_version\" : \"" CORE_VERSION "\",\n" \
-                  "  \"git_commit_hash\" : \"" FW_VERSION "\",\n  \"fpga_version\" : \"115\",\n" \
-                  "  \"core_version\" : \"1.15\",\n" \
+                  "  \"git_commit_hash\" : \"" FW_VERSION "\",\n  \"fpga_version\" : \"116\",\n" \
+                  "  \"core_version\" : \"1.16\",\n" \
                   "  \"hostname\" : \"c128-mega65\",\n  \"unique_id\" : \"A1B2C3\",\n" \
                   "  \"ethernet_mac\" : \"02:C1:28:12:34:56\",\n  \"errors\" : [  ]\n}"
 #define HELP      "<html><body><h1>This function provides some help!</h1>\n<p>Help text.</p></body></html>\r\n"
@@ -1938,6 +1938,20 @@ static void runners(void)
    cl_send(c, req, hl + sizeof prg128);
    run_until(c, 30000000);
    check("POST run_prg", !strcmp(c->got, OK) && !memcmp(c128_mem + 0x1C03, prg128 + 4, 10), c->got);
+   free(c);
+
+   // The serial bus busy (the KERNAL's boot talks to drive 8): after the reset no poll stops
+   // the CPU until the bus is quiet, then the program runs
+   static const char run_hello[] = "PUT /v1/runners:run_prg?file=/SD/prg/hello.prg HTTP/1.1\r\n\r\n";
+   int jobs = dma_jobs;
+   dma_quiet_v = 0;
+   c = cl_open();
+   cl_send(c, run_hello, sizeof run_hello - 1);
+   run_for(3000000);
+   check("busy serial bus: no poll after the reset", dma_jobs == jobs + 2 && !c->closed, NULL);
+   dma_quiet_v = 1;
+   run_until(c, 20000000);
+   check("bus quiet: run_prg runs", !strcmp(c->got, OK) && dma_jobs > jobs + 2, c->got);
    free(c);
 
    // run_crt

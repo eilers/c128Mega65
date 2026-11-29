@@ -14,7 +14,8 @@
 --   0x002  its length in bytes, 1-2048
 --   0x003  W: start a job: bit 0 write (buffer -> C128), else read; bit 1 stop the job
 --          R: bit 0 a job runs, bit 1 the CPU is stopped (the DMA has had the bus since its
---          request went up), bit 2 the Z80 runs: the core takes no DMA then
+--          request went up), bit 2 the Z80 runs: the core takes no DMA then, bit 3 no
+--          serial bus line has changed for 1 ms (main.vhd)
 --   0x800-0xFFF  the buffer: the job's byte n at 0x800 + n
 --
 -- C128 side: like the REU (reu.sv), a byte's address goes out while dma_cycle is low and
@@ -41,6 +42,7 @@ entity c128_dma is
       main_we_o       : out std_logic;
       main_din_i      : in  unsigned(7 downto 0);
       main_z80_i      : in  std_logic;                      -- the Z80 has the bus
+      main_quiet_i    : in  std_logic;                      -- no serial bus line changed for 1 ms
 
       -- Device bus (QNICE clock)
       qnice_clk_i     : in  std_logic;
@@ -66,8 +68,8 @@ architecture synthesis of c128_dma is
    signal q_go_d      : std_logic := '0';
    signal q_done_m    : std_logic := '0';
    signal q_done_s    : std_logic := '0';
-   signal q_stat_m    : std_logic_vector(1 downto 0) := "00";
-   signal q_stat_s    : std_logic_vector(1 downto 0) := "00";
+   signal q_stat_m    : std_logic_vector(2 downto 0) := "000";
+   signal q_stat_s    : std_logic_vector(2 downto 0) := "000";
    signal q_rst_m     : std_logic := '0';
    signal q_rst_s     : std_logic := '0';
    signal q_ram_we    : std_logic;
@@ -228,14 +230,14 @@ begin
                    x"000" & "000" & q_hold    when qnice_addr_i = x"000" else
                    q_addr                      when qnice_addr_i = x"001" else
                    x"0" & q_len                when qnice_addr_i = x"002" else
-                   x"000" & "0" & q_stat_s(1) & q_stat_s(0) & (q_go xor q_done_s);
+                   x"000" & q_stat_s & (q_go xor q_done_s);
 
    p_qnice : process (qnice_clk_i)
    begin
       if falling_edge(qnice_clk_i) then
          q_done_m <= m_done;
          q_done_s <= q_done_m;
-         q_stat_m <= main_z80_i & m_granted;
+         q_stat_m <= main_quiet_i & main_z80_i & m_granted;
          q_stat_s <= q_stat_m;
          q_rst_m  <= m_c128_rst;
          q_rst_s  <= q_rst_m;

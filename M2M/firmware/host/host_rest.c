@@ -25,6 +25,7 @@ uint8_t c128_mem[65536];
 uint8_t vdc_ram[65536], vdc_regs[VDC_REGS];   // the VDC, as vdc.c reads it
 int     vdc_reads;
 int     dma_held_v, dma_z80_v, dma_polls = 3, dma_jobs, dma_stops;
+int     dma_quiet_v = 1;                // the serial bus quiet (c128_dma.vhd's status bit 3)
 int     z80_cpm;                        // the Z80 runs CP/M until the next reset
 int     drv_mounted[2], drv_ro[2], drv_type[2], drv_held[2], mounts, remaps;
 char    drv_card[2][256];
@@ -153,6 +154,8 @@ int dma_z80(void)
    }
    return dma_z80_v;
 }
+int dma_quiet(void) { return dma_quiet_v; }
+
 uint8_t vdc_mem(uint16_t a) { vdc_reads++; return vdc_ram[a]; }
 uint8_t vdc_reg(int r) { return vdc_regs[r]; }
 
