@@ -281,34 +281,104 @@ module c157x_gcr_path_test #(parameter integer TRACK=18);
 		end
 	endtask
 
+	// ------------------------------------------------------------- disk angle
+
+	// Ultimate 1541 "Track Twist" 27 (software/drive/disk_image.cc), written out
+	// here rather than taken from the DUT: sector 0 of track t starts
+	// (t * tw) mod len bytes into the turn, tw = 2700 * (16 - region) / 16.
+	function automatic real twist_turn(input integer t);
+		integer r, len, tw;
+		begin
+			r   = (t-1) < 17 ? 0 : (t-1) < 24 ? 1 : (t-1) < 30 ? 2 : (t-1) < 35 ? 3 :
+			      (t-1) < 52 ? 4 : (t-1) < 59 ? 5 : (t-1) < 65 ? 6 : 7;
+			len = (r % 4) == 0 ? 7692 : (r % 4) == 1 ? 7142 : (r % 4) == 2 ? 6666 : 6250;
+			tw  = 2700 * (16 - r) / 16;
+			twist_turn = ((t * tw) % len) * 1.0 / len;
+		end
+	endfunction
+
+	function automatic integer spt_of(input integer t);
+		integer z;
+		begin
+			z = t > 35 ? t - 35 : t;
+			spt_of = z < 18 ? 21 : z < 25 ? 19 : z < 31 ? 18 : 17;
+		end
+	endfunction
+
+	// A sector is 2972 bit times. Leaving track a at bit pos_a of its turn, the first
+	// whole header on track b is the sector whose header sync is still to finish.
+	// Within 3 bits of the header start either neighbour is fine (rounding).
+	task automatic expect_after(input integer a, input integer b, input integer pos_a,
+	                            output integer want, output integer alt);
+		real th;
+		integer pb, s, w;
+		begin
+			th   = pos_a / (spt_of(a) * 2972.0) + twist_turn(a) - twist_turn(b);
+			th   = th - $floor(th);
+			pb   = $rtoi(th * spt_of(b) * 2972.0);
+			s    = pb / 2972;
+			w    = pb - s * 2972;
+			want = w < 40 ? s : (s + 1) % spt_of(b);
+			alt  = (w >= 37 && w <= 43) ? (s + 1) % spt_of(b) : want;
+		end
+	endtask
+
+	// Switches from track 'from' to TRACK once the generator reaches (at_sector,
+	// in_data), then checks the first whole header/data pair: the angle carries, so
+	// it is the sector the twist puts next under the head, and never a splice.
+	task automatic switch_and_check(input integer from, input integer at_sector,
+	                                input integer in_data, input integer hold_ns);
+		integer b, want, alt, got, pos_a;
+		begin
+			freq = 0;
+			active_track = from;
+			busy = 0;
+			if (hold_ns > 0) #(hold_ns);
+			else wait (dut.sector == at_sector && dut.state == in_data && dut.byte_cnt == 3);
+			wait (!dut.realign);
+			@(negedge clk);
+			pos_a = dut.sector * 2972 + dut.spos;
+			reset_capture();
+			active_track = TRACK;
+			fork
+				begin wait (nblocks >= 3); end
+				begin #8ms; end
+			join_any
+			disable fork;
+			busy = 1;
+			capture = 0;
+			expect_after(from, TRACK, pos_a, want, alt);
+			b = 0;
+			while (b < nblocks && header_sector(b) < 0) b = b + 1;
+			if (b + 1 >= nblocks) begin
+				$display("FAIL track %0d: no header after a switch from track %0d", TRACK, from);
+				errors = errors + 1;
+			end
+			else begin
+				got = header_sector(b);
+				if (got != want && got != alt)
+					$display("FAIL track %0d: switch from %0d at bit %0d gave sector %0d, want %0d",
+					         TRACK, from, pos_a, got, want);
+				else
+					$display("track %0d: switch from %0d at bit %0d gave sector %0d",
+					         TRACK, from, pos_a, got);
+				check_header(b, got == alt ? alt : want);
+				check_data(b+1, got == alt ? alt : want);
+			end
+		end
+	endtask
+
+	// Select side 1 at an arbitrary bit phase: the first whole blocks must be a
+	// clean side-1 header/data pair, not a splice of both banks.
 	task automatic verify_head_switch;
 		begin
-			if (TRACK > 35) begin
-				// Run side 0, then select side 1 at a deliberately arbitrary bit
-				// phase. The very first complete blocks after the transition must
-				// be a clean side-1 header/data pair, not a splice of both banks.
-				freq = 0;
-				active_track = TRACK - 35;
-				busy = 0;
-				#12345;
-				reset_capture();
-				active_track = TRACK;
-				fork
-					begin wait (nblocks >= 2); end
-					begin #3ms; end
-				join_any
-				disable fork;
-				busy = 1;
-				capture = 0;
-				if (nblocks < 2) begin
-					$display("FAIL track %0d: no complete blocks after head switch", TRACK);
-					errors = errors + 1;
-				end
-				else begin
-					check_header(0, 0);
-					check_data(1, 0);
-				end
-			end
+			if (TRACK > 35) switch_and_check(TRACK - 35, 0, 0, 12345);
+		end
+	endtask
+
+	task automatic verify_angle(input integer at_sector, input integer in_data);
+		begin
+			switch_and_check((TRACK > 35) ? TRACK - 35 : TRACK - 1, at_sector, in_data, 0);
 		end
 	endtask
 
@@ -452,6 +522,9 @@ module c157x_gcr_path_test #(parameter integer TRACK=18);
 		end
 
 		verify_head_switch();
+		verify_angle(5, 1);
+		verify_angle(9, 0);
+		verify_angle(SECTOR_MAX, 1);
 
 		// DOS picks a different density per zone, so every value has to work.
 		verify_freq(2'd0, 2);
