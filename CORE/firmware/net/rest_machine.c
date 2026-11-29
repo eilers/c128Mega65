@@ -106,6 +106,8 @@ int job_step(rest_t *r)
          }
          return 1;
       }
+      if (j->quiet && !dma_quiet())
+         return 0;
       synced();
       m.owner = r;
       j->chunk = 0;
@@ -170,6 +172,7 @@ void job_begin(rest_t *r, int addr, int len, int write, uint8_t *buf)
    r->job.write = write;
    r->job.buf   = buf;
    r->job.soft  = 0;
+   r->job.quiet = 0;
 }
 
 static void job(rest_t *r, int addr, int len, int write)
