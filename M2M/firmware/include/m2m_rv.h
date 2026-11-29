@@ -30,7 +30,9 @@
 // 21: the Amiga mouse submenu (Off, Port 1, Port 2; one MEGA+left = right), items from 138 on moved
 // 22: HDMI Frame Sync (Off, Flicker-free, Raw 50.1 Hz) in place of Flicker-free, items from 115 on moved
 // 23: Mouse & Paddles submenu: Atari CX30 paddles (Off, Port 1, Port 2, Both ports), items from 142 on moved
-#define M2M_RV_HW_VERSION    23u
+// 24: the DMA status's bit 3, the serial bus quiet for 1 ms (c128_dma.vhd): the runners
+//     poll only then
+#define M2M_RV_HW_VERSION    24u
 
 // The host tests (host/) bring their own REG32, device bus and HyperRAM
 #ifndef REG32

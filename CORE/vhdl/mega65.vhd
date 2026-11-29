@@ -574,6 +574,7 @@ signal main_fwdma_dout        : unsigned(7 downto 0);
 signal main_fwdma_we          : std_logic;
 signal main_fwdma_din         : unsigned(7 downto 0);
 signal main_fwdma_z80         : std_logic;
+signal main_fwdma_quiet       : std_logic;
 signal qnice_dma_ce           : std_logic;
 signal qnice_dma_we           : std_logic;
 signal qnice_dma_data         : std_logic_vector(15 downto 0);
@@ -1048,6 +1049,7 @@ begin
          fwdma_we_i           => main_fwdma_we,
          fwdma_din_o          => main_fwdma_din,
          fwdma_z80_o          => main_fwdma_z80,
+         fwdma_quiet_o        => main_fwdma_quiet,
 
          crt_loaded_i         => main_crt_loaded,
          crt_loading_i        => main_crt_loading,
@@ -1794,6 +1796,7 @@ begin
          main_we_o       => main_fwdma_we,
          main_din_i      => main_fwdma_din,
          main_z80_i      => main_fwdma_z80,
+         main_quiet_i    => main_fwdma_quiet,
          qnice_clk_i     => qnice_clk_i,
          qnice_rst_i     => qnice_rst_i,
          qnice_addr_i    => qnice_dev_addr_i(11 downto 0),
