@@ -52,6 +52,9 @@
 
 * C128-Mode: Core does not show a READY prompt when a device is on the IEC bus without power. This might be a normal behavior
   with a (or my) 1571. It blocks the check for a bootable disk.
+* Running a program (REST run_prg, the menu's Run Disk, Assembly 64) resets the C128 and
+  waits for BASIC's READY. A bootable disk in drive 8, such as a CP/M boot disk, boots
+  instead and the run fails. Unmount it first.
 * Expansion port on R3/R3A/R4 boards: those boards drive the slot's RESET line
   output-only, so a cartridge cannot reset the C128. Freezer/menu buttons that work
   by pulling RESET therefore do nothing. The EasyFlash 3 is detected by
