@@ -63,6 +63,7 @@ set required_source_files [list \
     [file join $repo_dir "CORE/vhdl/uci/command_protocol.vhd"] \
     [file join $repo_dir "CORE/vhdl/uci/uci.vhd"] \
     [file join $repo_dir "CORE/vhdl/c128_dma.vhd"] \
+    [file join $repo_dir "CORE/vhdl/bootcart.vhd"] \
     [file join $repo_dir "CORE/vhdl/input_inject_pkg.vhd"] \
     [file join $repo_dir "CORE/vhdl/input_inject.vhd"] \
     [file join $repo_dir "M2M/vhdl/amiga_mouse.vhd"] \

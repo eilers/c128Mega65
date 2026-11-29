@@ -6,15 +6,13 @@
 #define W_HOLD     0x000
 #define W_ADDR     0x001
 #define W_LEN      0x002
-#define W_GO       0x003           // W: bit 0 write, bit 1 stop; R: bit 0 busy, bit 2 Z80,
-                                   // bit 3 the serial bus quiet
+#define W_GO       0x003           // W: bit 0 write, bit 1 stop; R: bit 0 busy, bit 2 Z80
 #define W_BUF      0x800
 
 #define GO_WRITE   1
 #define GO_STOP    2
 #define ST_BUSY    1
 #define ST_Z80     4
-#define ST_QUIET   8
 
 static volatile uint16_t *dev(void)
 {
@@ -35,11 +33,6 @@ int dma_held(void)
 int dma_z80(void)
 {
    return (dev()[W_GO] & ST_Z80) != 0;
-}
-
-int dma_quiet(void)
-{
-   return (dev()[W_GO] & ST_QUIET) != 0;
 }
 
 void dma_put(int i, uint8_t b)

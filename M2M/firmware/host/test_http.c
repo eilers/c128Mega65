@@ -310,8 +310,8 @@ static const char *html(int code, const char *text, const char *body)
 #define NOT_FOUND "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n"
 #define VERSION   "{ \n  \"version\" : \"0.1\",\n  \"errors\" : [  ]\n}"
 #define INFO      "{ \n  \"product\" : \"C128MEGA65 (Ultimate 64 compatible)\",\n  \"firmware_version\" : \"" CORE_VERSION "\",\n" \
-                  "  \"git_commit_hash\" : \"" FW_VERSION "\",\n  \"fpga_version\" : \"118\",\n" \
-                  "  \"core_version\" : \"1.18\",\n" \
+                  "  \"git_commit_hash\" : \"" FW_VERSION "\",\n  \"fpga_version\" : \"119\",\n" \
+                  "  \"core_version\" : \"1.19\",\n" \
                   "  \"hostname\" : \"c128-mega65\",\n  \"unique_id\" : \"A1B2C3\",\n" \
                   "  \"ethernet_mac\" : \"02:C1:28:12:34:56\",\n  \"errors\" : [  ]\n}"
 #define HELP      "<html><body><h1>This function provides some help!</h1>\n<p>Help text.</p></body></html>\r\n"
@@ -1875,22 +1875,23 @@ static void runners(void)
    typed[0] = 0;
 
    expect("run_prg, C128", "PUT /v1/runners:run_prg?file=/SD/prg/hello.prg HTTP/1.1\r\n\r\n", OK);
-   check("run_prg, C128: reset, at READY, loaded, relinked, pointers, RUN typed",
-         reboots == boots + 1 && !c128_c64 && !strcmp(typed, "@RUN\r") && c128_mem[0x1C01] == 0x0B &&
+   check("run_prg, C128: the C128 ROM's reset, loaded, relinked, pointers, RUN typed, the ROM off",
+         reboots == boots + 1 && !c128_c64 && !strcmp(typed, "RUN\r") && !boot_on_v && c128_mem[0x1C01] == 0x0B &&
          c128_mem[0x1C02] == 0x1C && !memcmp(c128_mem + 0x1C03, prg128 + 4, 10) &&
          c128_mem[0x1210] == 0x0D && c128_mem[0x1211] == 0x1C && c128_mem[0xAE] == 0x0D && c128_mem[0x90] == 0x40 &&
          c128_mem[0xBA] == 8 && !memcmp(c128_mem + 0x34A, "RUN\r", 4) && !dma_held_v, typed);
    typed[0] = 0;
    expect("load_prg, C128", "PUT /v1/runners:load_prg?file=/SD/prg/hello.prg HTTP/1.1\r\n\r\n", OK);
-   check("load_prg: no RUN", !strcmp(typed, "@"), typed);
+   check("load_prg: no RUN", !*typed && !boot_on_v, typed);
 
    typed[0] = 0;
    drive_set(1, 1);
    expect("run_prg, C64", "PUT /v1/runners:run_prg?file=/SD/prg/hi64.prg HTTP/1.1\r\n\r\n", OK);
-   check("run_prg, C64: GO64, loaded, pointers, RUN", c128_c64 && !strcmp(typed, "@GO64\rY\r@RUN\r") &&
+   check("run_prg, C64: the C64 cartridge's reset, its runcode and name, loaded, pointers, its RUN",
+         c128_c64 && !strcmp(typed, "[RUN]") && !boot_on_v && !memcmp(c128_mem + 0x172, "\x03\x08\x0C/SD/PRG/HI64", 15) &&
          !memcmp(c128_mem + 0x801, prg64 + 2, 12) && !memcmp(c128_mem + 0x2D, "\x0D\x08\x0D\x08\x0D\x08", 6) &&
-         c128_mem[0x35] == 0 && c128_mem[0x36] == 0xA0 && !memcmp(c128_mem + 0x277, "RUN\r", 4), typed);
-   check("run_prg: its .cfg loaded, but for its bad line (as his)", !drive_is_on(1), NULL);
+         c128_mem[0x35] == 0 && c128_mem[0x36] == 0xA0 && c128_mem[0xBA] == 8 && !c128_mem[2], typed);
+   check("run_prg: its .cfg loaded, but for its bad line (as the Ultimate)", !drive_is_on(1), NULL);
    // Until the next start: saved, the file has what it had (no drive B power)
    char cfg[4096];
    f_unlink(SETTINGS_FILE);
@@ -1906,14 +1907,15 @@ static void runners(void)
    expect("drive B on", "PUT /v1/configs/drive%20b%20settings/drive?value=Enabled HTTP/1.1\r\n\r\n", OK);
    f_unlink(SETTINGS_FILE);
 
+   // A C64 cartridge in the slot: off for the boot cartridge's run
    typed[0] = 0;
    c64_cart = 1;
-   expect("run_prg, C64, a C64 cartridge: no GO64", "PUT /v1/runners:run_prg?file=/SD/prg/hi64.prg HTTP/1.1\r\n\r\n", OK);
-   check("no GO64", !strcmp(typed, "@RUN\r"), typed);
-   expect("run_prg, C128 program, a C64 cartridge: 423", "PUT /v1/runners:run_prg?file=/SD/prg/hello.prg HTTP/1.1\r\n\r\n",
-          errs(423, "Unknown", "Could not obtain lock of subsystem"));
+   expect("run_prg, C64, a C64 cartridge", "PUT /v1/runners:run_prg?file=/SD/prg/hi64.prg HTTP/1.1\r\n\r\n", OK);
+   check("the C64 cartridge's run", !strcmp(typed, "[RUN]"), typed);
+   typed[0] = 0;
+   expect("run_prg, C128 program, a C64 cartridge", "PUT /v1/runners:run_prg?file=/SD/prg/hello.prg HTTP/1.1\r\n\r\n", OK);
+   check("C128 mode all the same", !c128_c64 && !strcmp(typed, "RUN\r") && !dma_held_v, typed);
    c64_cart = 0;
-   check("423: let go", !dma_held_v, NULL);
 
    boots = reboots;
    dma_z80_v = 1;
@@ -1922,11 +1924,21 @@ static void runners(void)
    dma_z80_v = 0;
    check("Z80: no reset", reboots == boots, NULL);
    boot_never = 1;
+   boots = reboots;
+   uint64_t t0 = now_us;
    client_t *c = ask("PUT /v1/runners:run_prg?file=/SD/prg/hello.prg HTTP/1.1\r\n\r\n");
-   boot_never = 0;
-   check("run_prg, no BASIC: 423 after 10 s", !strcmp(c->got, errs(423, "Unknown", "Could not obtain lock of subsystem")) &&
-         !dma_held_v, c->got);
+   check("run_prg, no C128 ROM: 423 after 10 s, a reset without it",
+         !strcmp(c->got, errs(423, "Unknown", "Could not obtain lock of subsystem")) && now_us - t0 > 9000000 &&
+         !dma_held_v && reboots == boots + 2 && !boot_armed && !boot_on_v, c->got);
    free(c);
+   boots = reboots;
+   t0 = now_us;
+   c = ask("PUT /v1/runners:run_prg?file=/SD/prg/hi64.prg HTTP/1.1\r\n\r\n");
+   check("run_prg, no C64 cartridge's $01: 423 after 100 ms and 60 polls of 25 ms, a reset without it",
+         !strcmp(c->got, errs(423, "Unknown", "Could not obtain lock of subsystem")) && now_us - t0 > 1500000 &&
+         now_us - t0 < 3000000 && !dma_held_v && reboots == boots + 2 && !boot_armed && !boot_on_v, c->got);
+   free(c);
+   boot_never = 0;
    expect("run_prg, no file", "PUT /v1/runners:run_prg?file=/SD/prg/x.prg HTTP/1.1\r\n\r\n",
           errs(404, "Not Found", "Cannot open file"));
 
@@ -1938,20 +1950,6 @@ static void runners(void)
    cl_send(c, req, hl + sizeof prg128);
    run_until(c, 30000000);
    check("POST run_prg", !strcmp(c->got, OK) && !memcmp(c128_mem + 0x1C03, prg128 + 4, 10), c->got);
-   free(c);
-
-   // The serial bus busy (the KERNAL's boot talks to drive 8): after the reset no poll stops
-   // the CPU until the bus is quiet, then the program runs
-   static const char run_hello[] = "PUT /v1/runners:run_prg?file=/SD/prg/hello.prg HTTP/1.1\r\n\r\n";
-   int jobs = dma_jobs;
-   dma_quiet_v = 0;
-   c = cl_open();
-   cl_send(c, run_hello, sizeof run_hello - 1);
-   run_for(3000000);
-   check("busy serial bus: no poll after the reset", dma_jobs == jobs + 2 && !c->closed, NULL);
-   dma_quiet_v = 1;
-   run_until(c, 20000000);
-   check("bus quiet: run_prg runs", !strcmp(c->got, OK) && dma_jobs > jobs + 2, c->got);
    free(c);
 
    // run_crt
@@ -2003,8 +2001,8 @@ static void runners(void)
       step();
       ss = runner_poll();
    }
-   check("runner_prg: reset, at READY, loaded, relinked, RUN typed",
-         ss == 0 && reboots == boots + 1 && !c128_c64 && !strcmp(typed, "@RUN\r") && c128_mem[0x1C01] == 0x0B &&
+   check("runner_prg: reset, loaded, relinked, RUN typed",
+         ss == 0 && reboots == boots + 1 && !c128_c64 && !strcmp(typed, "RUN\r") && c128_mem[0x1C01] == 0x0B &&
          !memcmp(c128_mem + 0x1C03, prg128 + 4, 10) && c128_mem[0x1210] == 0x0D && !dma_held_v, typed);
    check("runner_poll: its result once", runner_poll() < 0, NULL);
    typed[0] = 0;
@@ -2013,7 +2011,7 @@ static void runners(void)
       step();
       ss = runner_poll();
    }
-   check("runner_prg, load: no RUN", ss == 0 && !strcmp(typed, "@"), typed);
+   check("runner_prg, load: no RUN", ss == 0 && !*typed, typed);
    boots = reboots;
    dma_z80_v = 1;
    check("runner_prg, the Z80 runs: refused at once, no reset", runner_prg("/prg/hello.prg", 1) != 0 &&
@@ -2021,7 +2019,7 @@ static void runners(void)
    dma_z80_v = 0;
    check("runner_prg, no file", runner_prg("/prg/x.prg", 1) != 0 && runner_poll() < 0, NULL);
    boot_never = 1;
-   uint64_t t0 = now_us;
+   t0 = now_us;
    check("runner_prg, no BASIC: started", runner_prg("/prg/hello.prg", 1) == 0, NULL);
    for (ss = -1; ss < 0 && now_us - t0 < 20000000;) {
       step();
@@ -2044,17 +2042,18 @@ static void runners(void)
    check("runner_disk, no disk", (shell_unmount(0), runner_disk(0, 0)) != 0 && runner_poll() < 0, NULL);
    boots = reboots;
    check("a disk with C128 BASIC first: RUN\"*\" in C128 mode", run_disk("/prg/basic128.d64", 0, 0) == 0 &&
-         !c128_c64 && !strcmp(typed, "@RUN\"*\"\r") && reboots == boots + 1 && !dma_held_v, typed);
+         !c128_c64 && !strcmp(typed, "RUN\"*\"\r") && reboots == boots + 1 && !dma_held_v && !boot_on_v, typed);
    boots = reboots;
-   check("a boot sector: the reset, nothing typed", run_disk("/prg/boot.d64", 0, 0) == 0 && !c128_c64 &&
-         !*typed && reboots == boots + 1 && !dma_held_v, typed);
+   check("a boot sector: a plain reset, nothing typed", run_disk("/prg/boot.d64", 0, 0) == 0 && !c128_c64 &&
+         !*typed && reboots == boots + 1 && !dma_held_v && !boot_on_v && !boot_armed, typed);
    drive_set(1, 1);
-   check("a C64 disk: C= over the reset, LOAD on the screen, Return and RUN typed", run_disk("/prg/game64.d64", 0, 0) == 0 &&
-         c128_c64 && !strcmp(typed, "@<LOAD\"*\",8,1>\rRUN\r") && c128_mem[0xCE] == 12 && !(input_dev[3] & 0x2000), typed);
+   check("a C64 disk: the C64 cartridge's real load, LOAD on the screen, Return and RUN typed",
+         run_disk("/prg/game64.d64", 0, 0) == 0 && c128_c64 && !strcmp(typed, "<LOAD\"*\",8,1>\rRUN\r") &&
+         !memcmp(c128_mem + 0x172, "\xC3\x08\x01*", 4) && !boot_on_v && !(input_dev[3] & 0x2000), typed);
    check("its .cfg loaded", !drive_is_on(1), NULL);
    drive_set(1, 1);
    check("a loader below $0801: C64 mode", run_disk("/prg/loader.d64", 0, 0) == 0 && c128_c64 &&
-         !strcmp(typed, "@<LOAD\"*\",8,1>\rRUN\r"), typed);
+         !strcmp(typed, "<LOAD\"*\",8,1>\rRUN\r"), typed);
    check("no program at all: C64 mode", run_disk("/prg/empty.d64", 0, 0) == 0 && c128_c64, typed);
    cpm_d81("/prg/cpm.d81", "COPYRIGHT CBM 86", 0x83);
    cpm_d81("/prg/other.d81", "COPYRIGHT CBM 87", 0x83);
@@ -2066,35 +2065,33 @@ static void runners(void)
          run_disk("/prg/seq.d81", 0, 0) == 0 && c128_c64, typed);
    check("a boot sector and a C64 program: it boots", run_disk("/prg/dual.d64", 0, 0) == 0 && !c128_c64 && !*typed, typed);
    check("the same in C64 mode, asked for", run_disk("/prg/dual.d64", 0, 1) == 0 && c128_c64 &&
-         !strcmp(typed, "@<LOAD\"*\",8,1>\rRUN\r"), typed);
-   cbm_ignored = 1;
-   check("C= not taken: GO64 typed", run_disk("/prg/game64.d64", 0, 0) == 0 && c128_c64 &&
-         !strcmp(typed, "@GO64\rY\r@<LOAD\"*\",8,1>\rRUN\r") && !(input_dev[3] & 0x2000), typed);
-   cbm_ignored = 0;
+         !strcmp(typed, "<LOAD\"*\",8,1>\rRUN\r"), typed);
    drive_set(1, 1);
    shell_unmount(0);
-   check("drive B, C128 BASIC", run_disk("/prg/basic128.d64", 1, 0) == 0 && !strcmp(typed, "@RUN\"*\",U9\r"), typed);
-   check("drive B, a boot sector: BOOT typed", run_disk("/prg/boot.d64", 1, 0) == 0 && !strcmp(typed, "@BOOT U9\r"), typed);
-   check("drive B, a C64 disk", run_disk("/prg/loader.d64", 1, 0) == 0 && !strcmp(typed, "@<LOAD\"*\",9,1>\rRUN\r"), typed);
+   check("drive B, C128 BASIC", run_disk("/prg/basic128.d64", 1, 0) == 0 && !strcmp(typed, "RUN\"*\",U9\r"), typed);
+   check("drive B, a boot sector: BOOT typed", run_disk("/prg/boot.d64", 1, 0) == 0 && !strcmp(typed, "BOOT U9\r"), typed);
+   check("drive B, a C64 disk", run_disk("/prg/loader.d64", 1, 0) == 0 && !strcmp(typed, "<LOAD\"*\",9,1>\rRUN\r"), typed);
    stores_drive_set_id(1, 11);
    check("device 11: RUN abbreviated to fit the keyboard buffer", run_disk("/prg/basic128.d64", 1, 0) == 0 &&
-         !strcmp(typed, "@R\xD5\"*\",U11\r"), typed);
-   check("device 11, a C64 disk", run_disk("/prg/loader.d64", 1, 0) == 0 && !strcmp(typed, "@<LOAD\"*\",11,1>\rRUN\r"), typed);
+         !strcmp(typed, "R\xD5\"*\",U11\r"), typed);
+   check("device 11, a C64 disk", run_disk("/prg/loader.d64", 1, 0) == 0 && !strcmp(typed, "<LOAD\"*\",11,1>\rRUN\r"), typed);
    stores_drive_set_id(1, 9);
    shell_unmount(1);
    // Out of CP/M: a reset first, then as ever
    boots = reboots;
    z80_cpm = 1;
    check("the Z80 runs: a reset, then the 8502's steps", run_disk("/prg/basic128.d64", 0, 0) == 0 && !z80_cpm &&
-         !strcmp(typed, "@RUN\"*\"\r") && reboots == boots + 2, typed);
+         !strcmp(typed, "RUN\"*\"\r") && reboots == boots + 2, typed);
    boots = reboots;
    z80_cpm = 1;
    check("the Z80 runs, a boot sector: one reset", run_disk("/prg/boot.d64", 0, 0) == 0 && !z80_cpm && !*typed &&
          reboots == boots + 1, typed);
    boot_never = 1;
    t0 = now_us;
-   check("no BASIC: fails after 10 s, C= let go", run_disk("/prg/game64.d64", 0, 0) > 0 && now_us - t0 > 9000000 &&
-         !dma_held_v && !(input_dev[3] & 0x2000), NULL);
+   boots = reboots;
+   check("a C64 disk, the cartridge never off: after 5 s a reset without it, done (the Ultimate's restoreCart)",
+         run_disk("/prg/game64.d64", 0, 0) == 0 && now_us - t0 > 5000000 && !dma_held_v && reboots == boots + 2 &&
+         !boot_armed && !boot_on_v, NULL);
    boot_never = 0;
    drive_set(1, 1);
    shell_unmount(0);

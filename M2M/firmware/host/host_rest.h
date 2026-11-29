@@ -6,7 +6,6 @@ extern uint8_t c128_mem[65536];
 extern uint8_t vdc_ram[65536], vdc_regs[40];
 extern int     vdc_reads;
 extern int     dma_held_v, dma_z80_v, dma_polls, dma_jobs, dma_stops, z80_cpm;
-extern int     dma_quiet_v;
 extern int     menu_buttons, menu_open, reboots, net_applies, func_size, c128_resets, rom_under_z80;
 extern uint16_t *sys_rom;
 extern uint16_t input_dev[16];     // the input device's words (input.c)
@@ -26,10 +25,12 @@ extern uint16_t *drive_rom, *crt_mem;
 extern int     rom_reloads[2], crt_loads, crt_parsed;
 extern char    crt_shown[256];
 // The C128: a reset (taken after polls), the Z80's moment, BASIC in C128 or C64 mode at READY,
-// the keyboard buffer typed into it; boot_never: BASIC never comes; c64_cart: it boots C64
+// the keyboard buffer typed into it; boot_never: BASIC never comes, nor the boot cartridge's
+// program; c64_cart: it boots C64
 extern int     c128_basic, c128_c64, boot_never, c64_cart, typed_run;
 extern char    typed[64];
-extern int     cbm_ignored;
+// The boot cartridge (bootcart.c): armed (C128 mode), seen by the C128 (C128 mode)
+extern int     boot_armed, boot_arm128, boot_on_v, boot_128;
 
 void host_rest_init(void);
 void c128_settle(void);

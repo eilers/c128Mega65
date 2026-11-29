@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include "bootcart.h"
 #include "config_ids.h"
 #include "core.h"
 #include "drives.h"
@@ -25,7 +26,6 @@ uint8_t c128_mem[65536];
 uint8_t vdc_ram[65536], vdc_regs[VDC_REGS];   // the VDC, as vdc.c reads it
 int     vdc_reads;
 int     dma_held_v, dma_z80_v, dma_polls = 3, dma_jobs, dma_stops;
-int     dma_quiet_v = 1;                // the serial bus quiet (c128_dma.vhd's status bit 3)
 int     z80_cpm;                        // the Z80 runs CP/M until the next reset
 int     drv_mounted[2], drv_ro[2], drv_type[2], drv_held[2], mounts, remaps;
 char    drv_card[2][256];
@@ -37,9 +37,9 @@ int       rom_under_z80;                 // system ROM accesses while the Z80 ru
 int     rom_reloads[2], crt_loads, crt_parsed;
 char    crt_shown[256];
 int     c128_basic, c128_c64, boot_never, c64_cart, typed_run;
-int     cbm_ignored;                    // a C128 that takes no notice of the C= key at a reset
 char    typed[64];
-static int ready_calls[2], rom_wait[2], reset_pend, z80_left, boot_left;
+int     boot_armed, boot_arm128, boot_on_v, boot_128;
+static int ready_calls[2], rom_wait[2], reset_pend, z80_left, boot_left, cart_step;
 static uint32_t ramrom;
 int     menu_buttons, menu_open, reboots, net_applies;
 uint8_t settings[64][8];
@@ -53,10 +53,13 @@ static struct { int busy, addr, len, write; } job;
 
 // --- the C128 -----------------------------------------------------------------------------
 
-// The KERNAL's start: zero page and pages 2 and 3 cleared; BASIC a few jobs later
+// The KERNAL's start: zero page and pages 2 and 3 cleared; BASIC a few jobs later. $02: the
+// C128 KERNAL's switch to C64 mode leaves $A9 there, its POLL $04.
 static void kernal(void)
 {
-   memset(c128_mem + 2, 0, 0x3FE);
+   memset(c128_mem + 2, 0, 0xFE);
+   memset(c128_mem + 0x200, 0, 0x200);
+   c128_mem[2] = c128_c64 ? 0xA9 : 0x04;
    c128_basic = 0;
    boot_left = 5;
 }
@@ -68,9 +71,57 @@ static void reset_now(void)
    dma_held_v = 0;
    z80_cpm = 0;                         // the Z80's boot then hands the bus to the 8502
    z80_left = 2;
-   // C64 mode: a C64 cartridge, or the C= key held (row 7, bit 5: word 3's high byte)
-   c128_c64 = c64_cart || ((input_dev[3] & 0x2000) && !cbm_ignored);
+   // An armed boot cartridge comes, and the slot is off for its run
+   boot_on_v = boot_armed;
+   boot_128  = boot_arm128;
+   boot_armed = 0;
+   cart_step = 0;
+   // C64 mode: the C64 boot cartridge, a C64 cartridge, or the C= key held (row 7, bit 5:
+   // word 3's high byte)
+   c128_c64 = boot_on_v ? !boot_128 : c64_cart || (input_dev[3] & 0x2000);
    kernal();
+}
+
+// The boot cartridge's program (bootcart/), once BASIC has started: the C64 one in its
+// main_start, the C128 one from PHOENIX. The handshake in $02, then off ($DFFF): the C64 one
+// runs the program ([RUN]) or, for a real load, LOADs it from the screen; the C128 one leaves
+// BASIC to its READY and the keyboard buffer.
+static void cart_runs(void)
+{
+   uint8_t *f = c128_mem + 2;
+   if (!boot_on_v || !c128_basic || dma_held_v || boot_never)
+      return;
+   if (boot_128) {
+      if (cart_step == 0)
+         *f = 0x80, cart_step = 1;
+      else if (cart_step == 1 && (*f & 0x40))
+         *f = 1, cart_step = 2;
+      else if (cart_step == 2 && !*f)
+         boot_on_v = 0;
+      return;
+   }
+   uint8_t rc = c128_mem[0x172];
+   if (cart_step == 0 && (*f & 0x40)) {
+      if (!(rc & 0x40)) {
+         *f = 1;
+         cart_step = 1;
+         return;
+      }
+      char line[24];
+      int n = snprintf(line, sizeof line, "LOAD\"%.*s\",%d,1", c128_mem[0x174], (char *)c128_mem + 0x175,
+                       c128_mem[0x173]);
+      for (int i = 0; i < n; i++)
+         c128_mem[0x4F0 + i] = line[i] & 0x3F;     // screen codes, on the cursor's line
+      memcpy(c128_mem + 0x277, "\rRUN\r", 5);
+      c128_mem[0xC6] = 5;
+      boot_on_v = 0;
+   } else if (cart_step == 1 && !*f) {
+      boot_on_v = 0;
+      if (rc & 0x02) {
+         strcat(typed, "[RUN]");
+         typed_run++;
+      }
+   }
 }
 
 static int ndx_addr(void) { return c128_c64 ? 0xC6 : 0xD0; }
@@ -93,8 +144,9 @@ static void c128_runs(void)
          memset(c128_mem + 0x1C00, 0, 3);
       }
    }
+   cart_runs();
    int n = c128_mem[ndx_addr()];
-   if (!c128_basic || dma_held_v || !n)
+   if (!c128_basic || dma_held_v || boot_on_v || !n)
       return;
    char keys[16];
    memcpy(keys, c128_mem + keyd_addr(), n);
@@ -117,6 +169,10 @@ static void c128_runs(void)
    } else if (n == 4 && !memcmp(keys, "RUN\r", 4))
       typed_run++;
 }
+
+void bootcart_arm(int c128) { boot_armed = 1; boot_arm128 = c128; }
+void bootcart_disarm(void) { boot_armed = boot_on_v = 0; }
+int  bootcart_on(void) { c128_runs(); return boot_on_v; }
 
 void dma_hold(int on)
 {
@@ -154,7 +210,6 @@ int dma_z80(void)
    }
    return dma_z80_v;
 }
-int dma_quiet(void) { return dma_quiet_v; }
 
 uint8_t vdc_mem(uint16_t a) { vdc_reads++; return vdc_ram[a]; }
 uint8_t vdc_reg(int r) { return vdc_regs[r]; }

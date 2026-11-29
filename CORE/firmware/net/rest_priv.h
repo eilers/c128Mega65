@@ -48,7 +48,6 @@ typedef struct {
    uint32_t t0;
    uint8_t *buf;
    int      soft;                       // a failure doesn't answer: the caller looks at pos
-   int      quiet;                      // takes the CPU only while the serial bus is quiet
 } rest_job_t;
 
 typedef struct {

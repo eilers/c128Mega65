@@ -163,6 +163,10 @@ set_property SEVERITY Warning [get_drc_checks AVAL-139]
 ##                   and its status levels the same way, its program counter when two samples
 ##                   agree; the boot ROM and the SCSI buffer are dual-clock RAMs.
 ##
+##   boot cartridge  bootcart.vhd: the arm and disarm toggles and the mode through ASYNC_REG
+##                   pairs (the mode stable from the arm until a reset takes it), the status back
+##                   the same way; its ROM is LUT RAM the firmware writes before it arms.
+##
 ## A clock-to-clock false path can never exempt a same-clock path, so the intra-domain
 ## logic of all of the above is still fully analysed.
 ##
