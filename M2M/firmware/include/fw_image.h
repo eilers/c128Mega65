@@ -1,5 +1,6 @@
 // The firmware file, as tools/fw_image.py makes it: a 512-byte header block, then the
-// image, which the boot ROM loads at load_addr and starts at entry.
+// image, which the boot ROM loads at load_addr and starts at entry. The image's last word
+// is the CRC-32 of all before it (tools/fw_crc.py), for the firmware's trap screen.
 #pragma once
 #include <stdint.h>
 
@@ -7,6 +8,7 @@
 #define FW_MAGIC        0x5652324Du            // "M2RV"
 #define FW_HEADER_VER   1u
 #define FW_HEADER_SIZE  512u
+#define FW_CRC_SIZE     4u                     // the image's last word
 
 typedef struct {
    uint32_t magic;

@@ -214,9 +214,8 @@ constant SEL_CORENAME      : std_logic_vector(15 downto 0) := x"0200";
 
 -- START YOUR CONFIGURATION BELOW THIS LINE
 
--- Currently this is only used in the debug console. Use the welcome screen and the
--- help system to display the name and version of your core to the end user
-constant CORENAME          : string := "C128MEGA65 R6 WIP";
+-- The firmware's trap screen shows it (M2M/firmware/fw/trapinfo.c)
+constant CORENAME          : string := "C128MEGA65 " & CORE_VERSION;
 
 --------------------------------------------------------------------------------------------------------------------
 -- "Help" menu / Options menu  (Selectors 0x0300 .. 0x0312): DO NOT TOUCH

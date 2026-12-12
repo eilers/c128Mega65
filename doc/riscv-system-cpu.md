@@ -25,6 +25,24 @@ main-loop watchdog (`fw/watchdog.c`) that stops on the trap screen. Two seconds,
 holding the reset button holds HyperRAM in reset, and the firmware waits for its code until
 the button is released or, at 1.5 s, the firmware restarts.
 
+**The trap screen** (`lib/trap.c`, `fw/trapinfo.c`) is the bottom six rows, also on the
+serial port:
+
+```
+fw 84b6a7c for V2.0, hw 22              the firmware, and the core it was built for
+core C128MEGA65 V2.0, MEGA65_R6         the running core's CORENAME and board
+menu 00010240 20400104 00800800 04100802    every menu line's bit, line 0 first:
+menu 00100400 02000401 00800000 00000000    CORE/scripts/trap_menu.py names them
+code 4398C018, image ok                 the instruction at mepc, as HyperRAM holds it now
+trap 00000004 4062034A 40625172         mcause, mepc, mtval
+```
+
+`image changed` means the firmware in HyperRAM is no longer the one that was built (its
+last word is its CRC-32, `tools/fw_crc.py`): damage there. `image ok` with a trap that the
+code can't explain is a read error on the way to the CPU. A stopped firmware, here or on
+the Shell's fatal screen, sets `M2M_CSR_STOPPED`: the reset manager then resets the whole
+system on any press of the reset button, not only after 1.5 s.
+
 Decisions: the firmware runs from HyperRAM behind the i-cache, loaded from the SD card by
 a small boot ROM (no card: a message on the screen; the `.cor` flash slot may come
 later); the modem kept its own CPU until the network stage. No RTOS: a main

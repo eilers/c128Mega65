@@ -87,6 +87,7 @@ port (
    -- Control and status register that QNICE uses to control the Core
    qnice_csr_reset_o         : out std_logic;
    qnice_csr_pause_o         : out std_logic;
+   qnice_csr_stopped_o       : out std_logic;                  -- the firmware has stopped
    qnice_csr_keyboard_on_o   : out std_logic;
    qnice_csr_joy1_on_o       : out std_logic;
    qnice_csr_joy2_on_o       : out std_logic;
@@ -254,6 +255,7 @@ begin
          csr_keyboard_o          => qnice_csr_keyboard_on_o,
          csr_joy1_o              => qnice_csr_joy1_on_o,
          csr_joy2_o              => qnice_csr_joy2_on_o,
+         csr_stopped_o           => qnice_csr_stopped_o,
          osm_xy_o                => qnice_osm_cfg_xy_o,
          osm_dxdy_o              => qnice_osm_cfg_dxdy_o,
          ascal_mode_i            => "0" & qnice_ascal_triplebuf_i & qnice_ascal_polyphase_i & qnice_ascal_mode_i,
