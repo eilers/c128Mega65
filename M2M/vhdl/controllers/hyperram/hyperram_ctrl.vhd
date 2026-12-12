@@ -6,6 +6,14 @@
 -- Bit 31 of avm_address_i is used to indicate register space.
 --
 -- Created by Michael Jørgensen in 2022 (mjoergen.github.io/HyperRAM).
+--
+-- C128 MEGA65: G_SPLIT_READS reads in pieces what the device may pause in the middle of. It
+-- fetches each 8-word half-page while it sends the one before, so a read that starts late in
+-- a half-page and runs into the next leaves it too little time; a read across a 512-word row
+-- opens a new row. Both may insert latency (RWDS held low), which this controller does not
+-- follow. Such a read goes out to the end of its half-page, then up to each row's end, each
+-- piece a transaction of its own; the master waits as for one read and gets its words in
+-- order. The piece is worked out from the registered request while the command goes out.
 
 library ieee;
    use ieee.std_logic_1164.all;
@@ -13,7 +21,8 @@ library ieee;
 
 entity hyperram_ctrl is
    generic (
-      G_LATENCY : integer
+      G_LATENCY     : integer;
+      G_SPLIT_READS : boolean := true
    );
    port (
       clk_i               : in    std_logic;
@@ -60,7 +69,8 @@ architecture synthesis of hyperram_ctrl is
       READ_ST,
       WRITE_ST,
       WRITE_BURST_ST,
-      RECOVERY_ST
+      RECOVERY_ST,
+      NEXT_ST
    );
 
    signal   state : state_type;
@@ -77,6 +87,9 @@ architecture synthesis of hyperram_ctrl is
    signal   read_return_count : integer range 0 to 255;
    signal   write_clk_count   : integer range 0 to 255;
    signal   recovery_count    : integer range 0 to 255;
+   signal   rd_address        : std_logic_vector(31 downto 0);  -- the piece's first word
+   signal   piece             : integer range 0 to 255;         -- the piece's words
+   signal   rd_rest           : integer range 0 to 255;         -- the read's words after it
 
    -- Decode Command/Address value
    constant C_CA_RW    : integer := 47;
@@ -90,9 +103,26 @@ architecture synthesis of hyperram_ctrl is
    signal   count_long  : unsigned(31 downto 0);
    signal   count_short : unsigned(31 downto 0);
 
+   -- The words of a len-word read at addr that may go out in one piece
+   pure function piece_len (
+      addr : std_logic_vector(31 downto 0);
+      len  : integer
+   ) return integer is
+      constant C_IN_HALF : integer := to_integer(unsigned(addr(2 downto 0)));
+      constant C_IN_ROW  : integer := to_integer(unsigned(addr(8 downto 0)));
+   begin
+      if C_IN_HALF /= 0 and C_IN_HALF + len > 8 then
+         return 8 - C_IN_HALF;
+      elsif C_IN_ROW + len > 512 then
+         return 512 - C_IN_ROW;
+      end if;
+      return len;
+   end function piece_len;
+
 begin
 
    fsm_proc : process (clk_i)
+      variable v_next : std_logic_vector(31 downto 0);
    begin
       if rising_edge(clk_i) then
          hb_rstn_o    <= '1';
@@ -109,6 +139,8 @@ begin
                   writedata                      <= avm_writedata_i;
                   byteenable                     <= avm_byteenable_i;
                   burst_count                    <= to_integer(unsigned(avm_burstcount_i));
+                  rd_address                     <= avm_address_i;
+                  rd_rest                        <= 0;
 
                   command_address(C_CA_RW)       <= avm_read_i;
                   command_address(C_CA_AS)       <= avm_address_i(31);
@@ -129,6 +161,10 @@ begin
                end if;
 
             when COMMAND_ADDRESS_ST =>
+               piece <= burst_count;
+               if G_SPLIT_READS and read = '1' and config = '0' then
+                  piece <= piece_len(rd_address, burst_count);
+               end if;
                command_address <= command_address(31 downto 0) & writedata(15 downto 0);
 
                if ca_count > 0 then
@@ -162,8 +198,9 @@ begin
                   latency_count <= latency_count - 1;
                else
                   if read = '1' then
-                     read_clk_count    <= burst_count + 1;
-                     read_return_count <= burst_count;
+                     read_clk_count    <= piece + 1;
+                     read_return_count <= piece;
+                     rd_rest           <= burst_count - piece;
                      hb_read_o         <= '1';
                      state             <= READ_ST;
                   else
@@ -221,16 +258,35 @@ begin
                hb_ck_ddr_o <= "00";
                if recovery_count > 0 then
                   recovery_count <= recovery_count - 1;
+               elsif rd_rest > 0 then
+                  state <= NEXT_ST;                -- the read's next piece; the master still waits
                else
                   avm_waitrequest_o <= '0';
                   state             <= INIT_ST;
                end if;
+
+            when NEXT_ST =>
+               -- The read's next piece, set up as INIT_ST sets up a read
+               v_next                         := std_logic_vector(unsigned(rd_address) + piece);
+               rd_address                     <= v_next;
+               burst_count                    <= rd_rest;
+               command_address(C_CA_RW)       <= '1';
+               command_address(C_CA_AS)       <= '0';
+               command_address(C_CA_BURST)    <= '1';
+               command_address(R_CA_ADDR_MSB) <= '0' & v_next(30 downto 3);
+               command_address(R_CA_RESERVED) <= "0000000000000";
+               command_address(R_CA_ADDR_LSB) <= v_next(2 downto 0);
+               hb_csn_o                       <= '0';
+               hb_dq_oe_o                     <= '1';
+               ca_count                       <= 2;
+               state                          <= COMMAND_ADDRESS_ST;
 
          end case;
 
          if rst_i = '1' then
             avm_waitrequest_o <= '1';
             state             <= INIT_ST;
+            rd_rest           <= 0;
             hb_rstn_o         <= '0';
             hb_ck_ddr_o       <= (others => '0');
             hb_csn_o          <= '1';

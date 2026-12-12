@@ -21,7 +21,8 @@ library ieee;
 
 entity hyperram is
    generic (
-      G_ERRATA_ISSI_D_FIX : boolean := true
+      G_ERRATA_ISSI_D_FIX : boolean := true;
+      G_SPLIT_READS       : boolean := true      -- hyperram_ctrl.vhd
    );
    port (
       clk_i               : in    std_logic;                   -- Main clock
@@ -182,7 +183,8 @@ begin
 
    hyperram_ctrl_inst : entity work.hyperram_ctrl
       generic map (
-         G_LATENCY => C_LATENCY
+         G_LATENCY     => C_LATENCY,
+         G_SPLIT_READS => G_SPLIT_READS
       )
       port map (
          clk_i               => clk_i,
