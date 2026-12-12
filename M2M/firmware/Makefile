@@ -120,8 +120,9 @@ test/fwboot.rom: build/fwboot.elf tools/rom_txt.py
 	python3 -I tools/rom_txt.py build/fwboot.bin $@ $(ROM_WORDS)
 
 # The firmware file, and its image as tb_rv_soc's HyperRAM reads it (build/fw_hr.txt)
-build/firmware.bin: build/fw.elf tools/fw_image.py tools/rom_txt.py
+build/firmware.bin: build/fw.elf tools/fw_crc.py tools/fw_image.py tools/rom_txt.py
 	$(OBJCOPY) -O binary -j .text -j .rodata -j .data $< build/fw_image.bin
+	python3 -I tools/fw_crc.py build/fw_image.bin
 	python3 -I tools/fw_image.py build/fw_image.bin $@ $(HW_VERSION) $(FW_BASE) \
 	   0x$$($(NM) $< | sed -n 's/ T _start$$//p') "$(FW_VERSION)"
 	python3 -I tools/rom_txt.py build/fw_image.bin build/fw_hr.txt 1048576

@@ -28,6 +28,11 @@ entity tb_rv_soc is
    generic (
       G_BOOT_ROM : string  := "selftest.rom";
       G_HR_IMAGE : string  := "";         -- the firmware's image: one 32-bit word per line, in binary
+      -- With the firmware: this HyperRAM word reads 0000, an illegal instruction, from the
+      -- first cache line fetched with it on (damage), or in that fetch only (a read error).
+      -- The firmware must trap and say which it was (fw/trapinfo.c).
+      G_HR_BAD      : integer := -1;
+      G_HR_BAD_ONCE : boolean := false;
       G_TRACE_HR : boolean := false       -- report every HyperRAM access
    );
 end entity tb_rv_soc;
@@ -39,10 +44,12 @@ architecture sim of tb_rv_soc is
    constant C_HR_LATENCY : natural := 16;          -- 100 MHz clocks before read data
    constant C_DEV_WAIT   : natural := 3;           -- wait clocks of the test device
    constant C_TIMEOUT    : time    := 50 ms;     -- the firmware: sdhost gives up on no card after 14 ms
+   constant C_TRAP_TIMEOUT : time  := 500 ms;      -- a trap: the firmware reads its whole image back
    constant C_FIRMWARE   : boolean := G_HR_IMAGE'length > 0;
    constant C_FW_FATAL   : natural := 1 * 45 + 1;  -- where the Shell's fatal screen has what (fw/shell.c)
    constant C_FW_MSG     : natural := 3 * 45 + 1;
    constant C_TRAP       : natural := 32 * 45;     -- lib/trap.c
+   constant C_TRAP_INFO  : natural := 27 * 45;     -- fw/trapinfo.c: its five rows above
 
    signal clk50   : std_logic := '0';
    signal clk100  : std_logic := '1';      -- so that each rising edge of clk50 is one of clk100
@@ -60,6 +67,7 @@ architecture sim of tb_rv_soc is
    signal control_m      : std_logic_vector(255 downto 0);
    signal csr_osm        : std_logic;
    signal csr_reset      : std_logic;
+   signal csr_stopped    : std_logic;
    signal osm_xy         : std_logic_vector(15 downto 0);
    signal osm_dxdy       : std_logic_vector(15 downto 0);
 
@@ -103,6 +111,15 @@ architecture sim of tb_rv_soc is
       end loop;
       return true;
    end function str_at;
+
+   function row_text(mem : t_words; pos : natural) return string is
+      variable s : string(1 to 45);
+   begin
+      for i in s'range loop
+         s(i) := character'val(to_integer(unsigned(mem(pos + i - 1)(6 downto 0))));
+      end loop;
+      return s;
+   end function row_text;
 
 begin
 
@@ -149,6 +166,7 @@ begin
          csr_keyboard_o     => open,
          csr_joy1_o         => open,
          csr_joy2_o         => open,
+         csr_stopped_o      => csr_stopped,
          osm_xy_o           => osm_xy,
          osm_dxdy_o         => osm_dxdy,
          ascal_mode_i       => "00000",
@@ -298,6 +316,8 @@ begin
       variable beats  : natural := 0;
       variable count  : natural;
       variable loaded : boolean := false;
+      variable bad    : boolean := false;
+      variable v      : std_logic_vector(15 downto 0);
       file     f      : text;
       variable l      : line;
       variable w      : bit_vector(31 downto 0);
@@ -350,7 +370,16 @@ begin
             wait until rising_edge(clk100);
          end loop;
          for i in 0 to count - 1 loop
-            hr_readdata      <= mem((a + i) mod C_HR_WORDS);
+            v := mem((a + i) mod C_HR_WORDS);
+            if (a + i) mod C_HR_WORDS = G_HR_BAD then
+               if count = 16 and not bad then      -- a cache line's burst
+                  bad := true;
+                  v   := x"0000";
+               elsif bad and not G_HR_BAD_ONCE then
+                  v := x"0000";
+               end if;
+            end if;
+            hr_readdata      <= v;
             hr_readdatavalid <= '1';
             wait until rising_edge(clk100);
          end loop;
@@ -433,8 +462,47 @@ begin
             wait for 10 us;
             exit when str_at(vram_data, C_FW_FATAL, "FATAL ERROR") or str_at(vram_data, C_TRAP, "trap");
          end loop;
-         wait for 100 us;                       -- the rest of the screen
+         while now < C_TIMEOUT loop             -- the rest of the screen, then the firmware stops
+            wait for 10 us;
+            exit when csr_stopped = '1';
+         end loop;
+         wait for 100 us;
+
+         -- The trap asked for: its rows, and the reset button's short press armed
+         if G_HR_BAD >= 0 then
+            while now < C_TRAP_TIMEOUT loop     -- the image is read back for the last row
+               wait for 100 us;
+               exit when str_at(vram_data, C_TRAP_INFO + 180, "code ");
+            end loop;
+            wait for 100 us;
+            assert str_at(vram_data, C_TRAP, "trap") and str_at(vram_data, C_TRAP + 6, "00000002") report "trap: not an illegal instruction" severity error;
+            assert str_at(vram_data, C_TRAP_INFO, "fw ") and str_at(vram_data, C_TRAP_INFO + 45, "core ") and
+                   str_at(vram_data, C_TRAP_INFO + 90, "menu ") and str_at(vram_data, C_TRAP_INFO + 135, "menu ")
+               report "trap: rows missing" severity error;
+            if G_HR_BAD_ONCE then
+               assert str_at(vram_data, C_TRAP_INFO + 180 + 13, ", image ok") and
+                      not str_at(vram_data, C_TRAP_INFO + 180 + 9, "0000")
+                  report "trap: a read error must leave the image ok" severity error;
+            else
+               assert str_at(vram_data, C_TRAP_INFO + 180 + 9, "0000, image changed")
+                  report "trap: damage not reported" severity error;
+            end if;
+            assert csr_stopped = '1' report "trap: firmware not marked stopped" severity error;
+            for r in 27 to 32 loop
+               report "row " & integer'image(r) & ": " & row_text(vram_data, r * 45);
+            end loop;
+            if str_at(vram_data, C_TRAP, "trap") and str_at(vram_data, C_TRAP + 6, "00000002") and str_at(vram_data, C_TRAP_INFO, "fw ") and
+               csr_stopped = '1' and
+               ((G_HR_BAD_ONCE and str_at(vram_data, C_TRAP_INFO + 180 + 13, ", image ok")) or
+                (not G_HR_BAD_ONCE and str_at(vram_data, C_TRAP_INFO + 180 + 9, "0000, image changed"))) then
+               report "ALL CHECKS PASSED";
+            end if;
+            done <= true;
+            wait;
+         end if;
+
          assert not str_at(vram_data, C_TRAP, "trap") report "firmware: trap" severity error;
+         assert csr_stopped = '1' report "firmware: fatal screen without the stopped mark" severity error;
          assert str_at(vram_data, C_FW_FATAL, "FATAL ERROR:") report "firmware: no fatal screen" severity error;
          assert str_at(vram_data, C_FW_MSG, "This core needs to load one or more")
             report "firmware: not the mandatory ROMs' message" severity error;
@@ -443,7 +511,8 @@ begin
          assert csr_reset = '1' report "core left reset" severity error;
          if not str_at(vram_data, C_TRAP, "trap") and str_at(vram_data, C_FW_FATAL, "FATAL ERROR:") and
             str_at(vram_data, C_FW_MSG, "This core needs to load one or more") and
-            csr_osm = '1' and osm_xy = x"0000" and osm_dxdy = x"2D21" and csr_reset = '1' then
+            csr_osm = '1' and osm_xy = x"0000" and osm_dxdy = x"2D21" and csr_reset = '1' and
+            csr_stopped = '1' then
             report "ALL CHECKS PASSED";
          end if;
          done <= true;

@@ -4,7 +4,8 @@
 -- Reset Manager:
 -- Distinguish between the reset of the core (only) and the reset of the whole system:
 -- a) Core only: Immediately after the debounced reset signal arrives
--- b) Whole system: Duration defined by M2M_RST_TRIGGER (see below)
+-- b) Whole system: Duration defined by M2M_RST_TRIGGER (see below), or at once while the
+--    firmware has stopped (stopped_i): only this reset restarts it
 --
 -- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
 ---------------------------------------------------------------------------------------------
@@ -20,6 +21,7 @@ entity reset_manager is
    port (
       CLK            : in  std_logic;                  -- 100 MHz clock
       RESET_N        : in  std_logic;                  -- CPU reset button, active low
+      stopped_i      : in  std_logic := '0';           -- the firmware has stopped (CLK)
 
       reset_m2m_n_o  : out std_logic;
       reset_core_n_o : out std_logic
@@ -66,8 +68,9 @@ begin
             reset_pressed        <= '1';
             reset_core_n_o       <= '0';  -- the core resets immediately on pressing the button
             reset_duration       <= (BOARD_CLK_SPEED / 1000) * RST_DURATION;
-            if button_duration = 0 then
-               reset_m2m_n_o     <= '0';  -- the framework only resets if the trigger time is reached
+            -- the framework only resets if the trigger time is reached, or the firmware has stopped
+            if button_duration = 0 or stopped_i = '1' then
+               reset_m2m_n_o     <= '0';
             else
                button_duration   <= button_duration - 1;
             end if;

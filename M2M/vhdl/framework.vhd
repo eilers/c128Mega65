@@ -347,6 +347,7 @@ signal hdmi_rst               : std_logic;
 
 signal reset_core_n           : std_logic;
 signal reset_m2m_n            : std_logic;
+signal fw_stopped             : std_logic;
 
 --------------------------------------------------------------------------------------------
 -- main_clk_i (MiSTer core's clock)
@@ -378,6 +379,7 @@ signal audio_right            : std_logic_vector(15 downto 0);
 -- Control and status register that QNICE uses to control the Core
 signal qnice_csr_reset        : std_logic;
 signal qnice_csr_pause        : std_logic;
+signal qnice_csr_stopped      : std_logic;
 signal qnice_csr_keyboard_on  : std_logic;
 signal qnice_csr_joy1_on      : std_logic;
 signal qnice_csr_joy2_on      : std_logic;
@@ -586,9 +588,21 @@ begin
       port map (
          CLK            => clk_i,
          RESET_N        => reset_n_i,
+         stopped_i      => fw_stopped,
          reset_m2m_n_o  => reset_m2m_n,
          reset_core_n_o => reset_core_n
       ); -- i_reset_manager
+
+   -- The firmware has stopped (M2M_CSR_STOPPED): the reset button restarts it
+   i_stopped2clk : entity work.cdc_stable
+      generic map (
+         G_DATA_SIZE => 1
+      )
+      port map (
+         src_data_i(0) => qnice_csr_stopped,
+         dst_clk_i     => clk_i,
+         dst_data_o(0) => fw_stopped
+      ); -- i_stopped2clk
 
    ---------------------------------------------------------------------------------------------------------------
    -- Core Clock Domain: main_clk_i
@@ -746,6 +760,7 @@ begin
       qnice_gp_reg_o            => qnice_gp_reg_o,
       qnice_csr_reset_o         => qnice_csr_reset,
       qnice_csr_pause_o         => qnice_csr_pause,
+      qnice_csr_stopped_o       => qnice_csr_stopped,
       qnice_csr_keyboard_on_o   => qnice_csr_keyboard_on,
       qnice_csr_joy1_on_o       => qnice_csr_joy1_on,
       qnice_csr_joy2_on_o       => qnice_csr_joy2_on,

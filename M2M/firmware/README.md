@@ -64,5 +64,5 @@ the menu sets the C128's pause as the menu wants it.
 | `fatfs/`            | [FatFs](http://elm-chan.org/fsw/ff/) R0.16 with patches 1 and 2 (line ends made LF); `boot/` and `fw/` each have an `ffconf.h` |
 | `test/`             | boot ROMs for the testbench                                          |
 | `host/`             | tests that run on the Mac                                            |
-| `tools/`            | `fw_image.py` makes the firmware file; `rom_txt.py` the boot ROM's text; `mon.py` talks to the serial monitor |
+| `tools/`            | `fw_crc.py` ends the image with its CRC-32; `fw_image.py` makes the firmware file; `rom_txt.py` the boot ROM's text; `mon.py` talks to the serial monitor |
 | `neorv32/`          | NEORV32 v1.13.6's `crt0.S` and linker script                         |
