@@ -38,7 +38,7 @@ trap 00000004 4062034A 40625172         mcause, mepc, mtval
 ```
 
 `image changed` means the firmware in HyperRAM is no longer the one that was built (its
-last word is its CRC-32, `tools/fw_crc.py`): damage there. `image ok` with a trap that the
+last word is a CRC-32 of the rest, `tools/fw_crc.py`): damage there. `image ok` with a trap that the
 code can't explain is a read error on the way to the CPU. A stopped firmware, here or on
 the Shell's fatal screen, sets `M2M_CSR_STOPPED`: the reset manager then resets the whole
 system on any press of the reset button, not only after 1.5 s.

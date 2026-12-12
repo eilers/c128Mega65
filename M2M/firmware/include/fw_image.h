@@ -1,6 +1,7 @@
 // The firmware file, as tools/fw_image.py makes it: a 512-byte header block, then the
 // image, which the boot ROM loads at load_addr and starts at entry. The image's last word
-// is the CRC-32 of all before it (tools/fw_crc.py), for the firmware's trap screen.
+// is the CRC-32 of all before it and of FW_MAGIC (tools/fw_crc.py), for the firmware's
+// trap screen.
 #pragma once
 #include <stdint.h>
 

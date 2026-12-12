@@ -6,6 +6,7 @@
 #include "console.h"
 #include "crc32.h"
 #include "fmt.h"
+#include "fw_image.h"
 #include "m2m_rv.h"
 #include "config_ids.h"
 #include "version.h"
@@ -28,6 +29,8 @@ static int image_ok(void)
       uint32_t w = *(volatile uint32_t *)(M2M_FW_BASE + i);
       crc = crc32_update(crc, &w, 4);
    }
+   uint32_t magic = FW_MAGIC;
+   crc = crc32_update(crc, &magic, 4);
    return crc == *(volatile uint32_t *)(M2M_FW_BASE + size);
 }
 
