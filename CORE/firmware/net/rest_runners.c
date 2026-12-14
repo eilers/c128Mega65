@@ -209,6 +209,14 @@ static void dma_start_soft(rest_t *r, uint16_t addr, int len, int write, uint8_t
    r->job.soft = 1;
 }
 
+// A poll after the reset, while the KERNAL's boot may talk to drive 8: the CPU stops only
+// once the serial bus is quiet (main.vhd), as a stop in a slow-serial byte loses a bit
+static void dma_poll(rest_t *r, uint16_t addr, int len, int write, uint8_t *buf)
+{
+   dma_start_soft(r, addr, len, write, buf);
+   r->job.quiet = 1;
+}
+
 static void answer(rest_t *r, int ss)
 {
    cbm_key(runner_of(r), 0);
@@ -305,11 +313,11 @@ static int run_step(rest_t *r)
             return 0;
          u->at = 0;
          if (r->phase == R_WAIT)
-            dma_start_soft(r, 0x0A00, 1, 0, u->scratch);
+            dma_poll(r, 0x0A00, 1, 0, u->scratch);
          else if (r->phase == R_NUL)
-            dma_start_soft(r, u->in64 ? 0x0277 : 0x034A, 1, 1, (uint8_t *)"");
+            dma_poll(r, u->in64 ? 0x0277 : 0x034A, 1, 1, (uint8_t *)"");
          else
-            dma_start_soft(r, u->in64 ? 0x00C6 : 0x00D0, 1, 0, u->scratch);
+            dma_poll(r, u->in64 ? 0x00C6 : 0x00D0, 1, 0, u->scratch);
       }
       if (!dma(r, &ok))
          return 0;
@@ -319,13 +327,13 @@ static int run_step(rest_t *r)
       }
       if (r->phase == R_WAIT && u->at == 0) {
          u->at = 1;
-         dma_start_soft(r, 0x002B, 4, 0, u->scratch + 1);
+         dma_poll(r, 0x002B, 4, 0, u->scratch + 1);
          return 0;
       }
       if (r->phase == R_NUL && u->at == 0) {
          u->at = 1;
          static uint8_t one = 1;
-         dma_start_soft(r, u->in64 ? 0x00C6 : 0x00D0, 1, 1, &one);
+         dma_poll(r, u->in64 ? 0x00C6 : 0x00D0, 1, 1, &one);
          return 0;
       }
       u->at = -1;

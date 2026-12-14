@@ -28,7 +28,9 @@
 // 19: HyperRAM map for a 2 MB REU on R3: firmware at 0x40600000, drive ROMs and REU moved
 // 20: the Mouse submenu (Amiga mouse per port, MEGA+left = right), menu items from 135 on moved
 // 21: the Amiga mouse submenu (Off, Port 1, Port 2; one MEGA+left = right), items from 138 on moved
-#define M2M_RV_HW_VERSION    21u
+// 22: the DMA status's bit 3, the serial bus quiet for 1 ms (c128_dma.vhd): the runners
+//     poll only then (Release_V2; develop's 22 is HDMI Frame Sync)
+#define M2M_RV_HW_VERSION    22u
 
 // The host tests (host/) bring their own REG32, device bus and HyperRAM
 #ifndef REG32
@@ -61,6 +63,8 @@
 #define M2M_CSR_SD_DET_INT   0x0200u   // read only: card in the bottom tray
 #define M2M_CSR_SD_DET_EXT   0x0400u   // read only: card in the back slot
 #define M2M_CSR_ASCAL_AUTO   0x0800u
+#define M2M_CSR_STOPPED      0x1000u   // the firmware has stopped: the reset button restarts it,
+                                       // however short the press (reset_manager.vhd)
 
 #define M2M_KEY_UP           0x0001u
 #define M2M_KEY_DOWN         0x0002u
@@ -123,7 +127,9 @@
 #endif
 
 #ifndef M2M_HALT
-#define M2M_HALT()           do { asm volatile ("csrci mstatus, 8"); } while (1)   // stops the firmware for good, the watchdog too
+// Stops the firmware for good, the watchdog too
+#define M2M_HALT()           do { M2M_CSR = M2M_CSR | M2M_CSR_STOPPED; \
+                                  for (;;) asm volatile ("csrci mstatus, 8"); } while (0)
 #endif
 #define M2M_FW_BASE          0x40600000u   // the firmware's region, C_HMAP_FIRMWARE 0x300-0x3FE
 #define M2M_FW_END           0x407FE000u   // (doc/hyperram-map.md)

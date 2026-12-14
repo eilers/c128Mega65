@@ -290,6 +290,10 @@ compiles incrementally and leaves units stale when a VHDL package changes.
 `CORE/scripts/run_rv_soc_nvc.sh` runs `CORE/sim/tb_rv_soc.vhd`, the RISC-V system CPU
 with its self-test firmware, in [nvc](https://www.nickg.me.uk/nvc/) (`brew install nvc`)
 rather than Vivado. It takes a few seconds and isn't part of `run_all_sims.sh` yet.
+`CORE/scripts/run_rv_trap_nvc.sh` runs it with the firmware and a bad instruction in
+HyperRAM, once as damage and once as a read error: the trap screen must tell them apart
+(a few minutes). `CORE/scripts/run_reset_manager_nvc.sh` runs `tb_reset_manager`: the
+reset button's short and long press, and the short press that restarts a stopped firmware.
 `CORE/scripts/run_drive_rom_nvc.sh` runs `tb_drive_rom` the same way, against
 `CORE/sim/iecdrv_rom_model.vhd` (nvc has no Verilog).
 

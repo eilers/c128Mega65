@@ -84,6 +84,7 @@ port (
    csr_keyboard_o       : out std_logic;
    csr_joy1_o           : out std_logic;
    csr_joy2_o           : out std_logic;
+   csr_stopped_o        : out std_logic;           -- the firmware has stopped (trap.c, M2M_HALT)
    osm_xy_o             : out std_logic_vector(15 downto 0);
    osm_dxdy_o           : out std_logic_vector(15 downto 0);
    ascal_mode_i         : in std_logic_vector(4 downto 0);
@@ -583,6 +584,7 @@ begin
    csr_keyboard_o <= reg_csr(3);
    csr_joy1_o     <= reg_csr(4);
    csr_joy2_o     <= reg_csr(5);
+   csr_stopped_o  <= reg_csr(12);
    ascal_usage    <= reg_csr(11);
 
    p_regs : process (clk50_i)
@@ -615,7 +617,7 @@ begin
                end case;
             else
                case req_adr(7 downto 2) is
-                  when "000000" => reg_dat(15 downto 0) <= "0000" & reg_csr(11) & sd_cd_ext & sd_cd_int & sd_inuse_rd &
+                  when "000000" => reg_dat(15 downto 0) <= "000" & reg_csr(12 downto 11) & sd_cd_ext & sd_cd_int & sd_inuse_rd &
                                                            reg_csr(7 downto 0);
                   when "000001" => reg_dat(15 downto 0) <= osm_xy_o;
                   when "000010" => reg_dat(15 downto 0) <= osm_dxdy_o;
