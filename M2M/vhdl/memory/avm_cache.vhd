@@ -3,12 +3,15 @@
 -- Created by Michael Jørgensen in 2022 (mjoergen.github.io/HyperRAM).
 --
 -- C128 MEGA65: inval_i drops the line, for memory that another master wrote. A fill under
--- way then may hold older data: it is dropped when it ends.
+-- way then may hold older data: it is dropped when it ends. A miss fills the aligned block of
+-- G_CACHE_SIZE words that holds the word, so a read burst starts on an 8-word half-page, where
+-- R3's chip inserts no latency (hyperram_ctrl.vhd); the word is answered when it comes in.
 
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use ieee.numeric_std_unsigned.all;
+use ieee.math_real.all;
 
 entity avm_cache is
    generic (
@@ -51,10 +54,14 @@ architecture synthesis of avm_cache is
    signal cache_addr    : std_logic_vector(G_ADDRESS_SIZE-1 downto 0);
    signal cache_count   : natural range 0 to G_CACHE_SIZE;
    signal rd_burstcount : std_logic_vector(7 downto 0);
+   signal rd_skip       : natural range 0 to G_CACHE_SIZE-1;   -- the fill's words before the client's
    signal state         : t_state := IDLE_ST;
    signal inval_pend    : std_logic := '0';
 
    -- Combinatorial
+   constant C_BLOCK_BITS : natural := integer(ceil(log2(real(G_CACHE_SIZE))));
+   signal block_s        : std_logic_vector(G_ADDRESS_SIZE-1 downto 0);
+   signal skip_s         : natural range 0 to G_CACHE_SIZE-1;
    signal cache_offset_s : std_logic_vector(G_ADDRESS_SIZE-1 downto 0);
    signal cache_rd_hit_s : std_logic;
    signal cache_wr_hit_s : std_logic;
@@ -74,7 +81,7 @@ begin
                      '0';
 
    s_avm_waitrequest_o <= '0' when cache_filled_s = '1' and s_avm_write_i = '0' and rd_burstcount = X"00" else
-                          '0' when cache_rd_hit_s = '1' and s_avm_write_i = '0' and state = READING_ST else
+                          '0' when cache_rd_hit_s = '1' and s_avm_write_i = '0' and state = READING_ST and rd_burstcount = X"00" else
                            m_avm_waitrequest_i and (m_avm_write_o or m_avm_read_o) when state = IDLE_ST else
                           '1' when rd_burstcount /= X"00" else
                           '0' when cache_count = G_CACHE_SIZE else
@@ -83,7 +90,12 @@ begin
    -- Two's complement, i.e. wrap-around
    cache_offset_s <= std_logic_vector(unsigned(s_avm_address_i) - unsigned(cache_addr));
 
+   -- A miss's fill: the aligned block, and where in it the client's word is
+   block_s <= s_avm_address_i(G_ADDRESS_SIZE-1 downto C_BLOCK_BITS) & (C_BLOCK_BITS-1 downto 0 => '0');
+   skip_s  <= to_integer(unsigned(s_avm_address_i(C_BLOCK_BITS-1 downto 0)));
+
    p_fsm : process (clk_i)
+      variable v_left : std_logic_vector(7 downto 0);   -- client words still owed after this clock
    begin
       if rising_edge(clk_i) then
          s_avm_readdata_o      <= (others => '0');
@@ -135,11 +147,12 @@ begin
                   else
                      m_avm_write_o      <= '0';
                      m_avm_read_o       <= '1';
-                     m_avm_address_o    <= s_avm_address_i;
+                     m_avm_address_o    <= block_s;
                      m_avm_burstcount_o <= to_stdlogicvector(G_CACHE_SIZE, 8);
-                     cache_addr         <= s_avm_address_i;
+                     cache_addr         <= block_s;
                      cache_count        <= 0;
                      rd_burstcount      <= s_avm_burstcount_i;
+                     rd_skip            <= skip_s;
                      state              <= READING_ST;
                   end if;
                end if;
@@ -151,11 +164,13 @@ begin
             when READING_ST =>
                if m_avm_readdatavalid_i = '1' then
                   cache_data(cache_count) <= m_avm_readdata_i;
-                  if rd_burstcount /= 0 then
+                  v_left := rd_burstcount;
+                  if rd_burstcount /= 0 and cache_count >= rd_skip then
                      s_avm_readdata_o        <= m_avm_readdata_i;
                      s_avm_readdatavalid_o   <= '1';
-                     rd_burstcount           <= std_logic_vector(unsigned(rd_burstcount) - 1);
+                     v_left                  := std_logic_vector(unsigned(rd_burstcount) - 1);
                   end if;
+                  rd_burstcount <= v_left;
 
                   if cache_count >= G_CACHE_SIZE-1 then
                      cache_count <= G_CACHE_SIZE;
@@ -189,22 +204,24 @@ begin
                         else
                            m_avm_write_o      <= '0';
                            m_avm_read_o       <= '1';
-                           m_avm_address_o    <= s_avm_address_i;
+                           m_avm_address_o    <= block_s;
                            m_avm_burstcount_o <= to_stdlogicvector(G_CACHE_SIZE, 8);
                            rd_burstcount      <= s_avm_burstcount_i;
+                           rd_skip            <= skip_s;
                            cache_count        <= 0;
-                           cache_addr         <= s_avm_address_i;
+                           cache_addr         <= block_s;
                            state              <= READING_ST;
                         end if;
                      end if;
 
-                     if rd_burstcount > 0 then
+                     if unsigned(v_left) > 0 then
                         m_avm_write_o      <= '0';
                         m_avm_read_o       <= '1';
                         m_avm_address_o    <= std_logic_vector(unsigned(cache_addr) + G_CACHE_SIZE);
                         m_avm_burstcount_o <= to_stdlogicvector(G_CACHE_SIZE, 8);
                         cache_count        <= 0;
                         cache_addr         <= std_logic_vector(unsigned(cache_addr) + G_CACHE_SIZE);
+                        rd_skip            <= 0;
                         state              <= READING_ST;
                      end if;
                   else
@@ -237,6 +254,7 @@ begin
             cache_count           <= 0;
             cache_addr            <= (others => '0');
             rd_burstcount         <= (others => '0');
+            rd_skip               <= 0;
             state                 <= IDLE_ST;
             inval_pend            <= '0';
          end if;

@@ -320,7 +320,7 @@ architecture sim of tb_reu_sdram is
    signal n_reu_cmd      : natural := 0;
    signal n_reu_outside  : natural := 0;
    signal n_reu_stray    : natural := 0;   -- REU accesses outside its memory
-   signal n_reu_cross    : natural := 0;   -- REU read bursts that run past a row's end
+   signal n_reu_cross    : natural := 0;   -- REU read bursts that run past a row's end (none)
    signal n_cart_cmd     : natural := 0;
    signal cart_hold_max  : natural := 0;   -- hr clocks a cartridge read waited for the SDRAM
    signal n_refresh      : natural := 0;
@@ -1187,8 +1187,8 @@ begin
       setup(16#5000#, 16#000100#, 128);
       transfer(x"92", "SWAP", 128, 2);
 
-      -- From an odd byte in the row's last words across the 2 KiB row end: the first read is an
-      -- 8-word burst from column 1018
+      -- From an odd byte in the row's last words across the 2 KiB row end: avm_cache fills
+      -- aligned 8-word blocks, so no read burst runs past the row's end
       setup(16#1000#, 16#0007F5#, 64);
       transfer(x"90", "STASH across a row end", 64);
       -- Another read first, so the FETCH misses the read cache: the STASH's writes updated it
@@ -1206,7 +1206,7 @@ begin
                integer'image(n_reu_cross) & " read bursts ran past a row's end");
       writeline(output, l);
       check(n_row = 0, "FETCH across an SDRAM row end read the wrong row");
-      check(n_reu_cross > 0, "no read burst ran past a row's end, so the row test proved nothing");
+      check(n_reu_cross = 0, "a read burst ran past a row's end");
 
       ------------------------------------------------------------------------
       -- A cartridge in: 1 MHz, FAST, and Ultimax with the VIC fetching ROMH
